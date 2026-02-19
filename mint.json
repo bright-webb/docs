@@ -134,7 +134,20 @@
     {
       "group": "API Documentation",
       "pages": [
-        "api-reference/introduction"
+        "api-reference/introduction",
+        "api-reference/endpoint/get",
+        "api-reference/endpoint/create",
+        "api-reference/endpoint/delete",
+        "api-reference/endpoint/webhook"
+      ]
+    },
+    {
+      "group": "Specifications",
+      "pages": [
+        "specs/overview",
+        "specs/system-management-dashboard",
+        "specs/dashboard-real-data-integration",
+        "specs/pay-as-you-go-billing"
       ]
     }
   ],
