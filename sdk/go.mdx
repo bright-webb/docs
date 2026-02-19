@@ -1,0 +1,231 @@
+---
+title: "Go SDK"
+description: "High-performance Go SDK for OpsNode"
+icon: "golang"
+---
+
+## Installation
+
+```bash
+go get github.com/opsnode/opsnode-go-sdk
+```
+
+## Quick Start
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+    "os"
+
+    "github.com/opsnode/opsnode-go-sdk/client"
+)
+
+func main() {
+    ctx := context.Background()
+
+    c := client.New(client.Config{
+        APIKey: os.Getenv("OPSNODE_API_KEY"),
+        Region: "us-east-1",
+        AutoReconnect: true,
+    })
+
+    // Subscribe to events
+    ch, err := c.Subscribe("user_123")
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    go func() {
+        for event := range ch {
+            fmt.Printf("[%s] %s: %v\n", event.Channel, event.Event, event.Data)
+        }
+    }()
+
+    // Execute workflow
+    result, err := c.Workflows.Run(ctx, "send-email", map[string]interface{}{
+        "to": "user@example.com",
+        "subject": "Welcome!",
+    })
+
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    fmt.Printf("Result: %+v\n", result)
+}
+```
+
+## Features
+
+### Workflow Execution
+
+```go
+// Synchronous
+result, err := c.Workflows.Run(ctx, "process-data", map[string]interface{}{
+    "file_path": "/uploads/data.csv",
+})
+
+// Asynchronous
+runID, err := c.Workflows.RunAsync(ctx, "heavy-task", map[string]interface{}{
+    "dataset": "large-file.csv",
+})
+
+// Check status
+status, err := c.Workflows.Status(ctx, runID)
+fmt.Printf("State: %s\n", status.State)
+
+// List workflows
+workflows, err := c.Workflows.List(ctx)
+for _, wf := range workflows {
+    fmt.Printf("%s: %s\n", wf.Slug, wf.Name)
+}
+```
+
+### Event Subscriptions
+
+```go
+// Single channel
+ch, err := c.Subscribe("orders")
+if err != nil {
+    log.Fatal(err)
+}
+
+for event := range ch {
+    switch event.Event {
+    case "order.created":
+        handleNewOrder(event.Data)
+    case "order.completed":
+        handleCompleted(event.Data)
+    }
+}
+
+// Multiple channels
+channels := []string{"orders", "notifications", "alerts"}
+ch, err := c.SubscribeMultiple(channels)
+
+// Pattern matching
+ch, err := c.Subscribe("user_*")
+
+// Unsubscribe
+c.Unsubscribe("orders")
+```
+
+### HTTP Requests
+
+```go
+// GET
+var workflows []models.Workflow
+err := c.Get(ctx, "/workflows", &workflows)
+
+// POST
+result := new(models.WorkflowResult)
+err := c.Post(ctx, "/workflows/execute", map[string]interface{}{
+    "slug": "my-workflow",
+    "input": map[string]interface{}{"key": "value"},
+}, result)
+```
+
+## Complete Example - gRPC Server
+
+```go
+package main
+
+import (
+    "context"
+    "log"
+    "net"
+
+    "github.com/opsnode/opsnode-go-sdk/client"
+    pb "your-app/proto"
+    "google.golang.org/grpc"
+)
+
+type server struct {
+    pb.UnimplementedOrderServiceServer
+    opsnode *client.Client
+}
+
+func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*pb.CreateOrderResponse, error) {
+    // Create order in your database
+    orderID := saveOrderToDB(req)
+
+    // Trigger OpsNode workflow asynchronously
+    runID, err := s.opsnode.Workflows.RunAsync(ctx, "process-order", map[string]interface{}{
+        "order_id": orderID,
+        "items": req.Items,
+    })
+
+    if err != nil {
+        return nil, err
+    }
+
+    return &pb.CreateOrderResponse{
+        OrderId: orderID,
+        Channel: fmt.Sprintf("order_%s", orderID),
+        RunId: runID,
+    }, nil
+}
+
+func main() {
+    opsnode := client.New(client.Config{
+        APIKey: os.Getenv("OPSNODE_API_KEY"),
+        Region: "us-east-1",
+    })
+
+    lis, err := net.Listen("tcp", ":50051")
+    if err != nil {
+        log.Fatalf("failed to listen: %v", err)
+    }
+
+    s := grpc.NewServer()
+    pb.RegisterOrderServiceServer(s, &server{opsnode: opsnode})
+
+    log.Printf("Server listening at %v", lis.Addr())
+    if err := s.Serve(lis); err != nil {
+        log.Fatalf("failed to serve: %v", err)
+    }
+}
+```
+
+## API Reference
+
+```go
+type Client struct {
+    Workflows *WorkflowClient
+    Channels  *ChannelClient
+}
+
+func New(config Config) *Client
+
+type WorkflowClient struct{}
+
+func (w *WorkflowClient) Run(ctx context.Context, slug string, input map[string]interface{}) (*WorkflowResult, error)
+func (w *WorkflowClient) RunAsync(ctx context.Context, slug string, input map[string]interface{}) (string, error)
+func (w *WorkflowClient) Status(ctx context.Context, runID string) (*WorkflowStatus, error)
+func (w *WorkflowClient) List(ctx context.Context) ([]Workflow, error)
+
+type ChannelClient struct{}
+
+func (c *ChannelClient) Subscribe(channel string) (<-chan Event, error)
+func (c *ChannelClient) SubscribeMultiple(channels []string) (<-chan Event, error)
+func (c *ChannelClient) Unsubscribe(channel string) error
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card
+    title="Real-time Guide"
+    icon="tower-broadcast"
+    href="/concepts/realtime"
+  >
+    Build reactive systems
+  </Card>
+  <Card title="TypeScript SDK" icon="js" href="/sdk/typescript">
+    Frontend integration
+  </Card>
+</CardGroup>

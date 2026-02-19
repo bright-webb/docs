@@ -1,0 +1,452 @@
+---
+title: Pay-as-you-go Billing Specification
+description: 'Startup-friendly billing system that scales with business growth'
+---
+
+# Pay-as-you-go Billing System
+
+## Overview
+
+The pay-as-you-go billing system provides a startup-friendly pricing model that scales with business growth. The system focuses on three core revenue streams: workflow execution, compute resources, and database operations. This approach eliminates upfront costs and allows startups to pay only for what they use while providing sustainable revenue as they scale.
+
+## Key Principles
+
+<CardGroup cols={2}>
+  <Card
+    title="Usage-Based Pricing"
+    icon="calculator"
+  >
+    Pay only for actual resource consumption with transparent, predictable pricing
+  </Card>
+  <Card
+    title="Startup-Friendly"
+    icon="rocket"
+  >
+    $50 signup credits and development-friendly pricing to encourage adoption
+  </Card>
+  <Card
+    title="Transparent Tracking"
+    icon="chart-bar"
+  >
+    Real-time usage visibility and detailed breakdowns by project and resource type
+  </Card>
+  <Card
+    title="Scalable Infrastructure"
+    icon="server"
+  >
+    Built to handle high-volume usage data with sub-second response times
+  </Card>
+</CardGroup>
+
+## Revenue Streams
+
+### 1. Workflow Run Billing
+
+**Pricing Model:** $0.01 per workflow execution
+
+**User Story:** As a startup founder, I want to pay per workflow execution, so that I only pay for actual business value generated.
+
+**Billing Logic:**
+- Every workflow completion (success or failure) counts as one billable run
+- Development mode applies 50% reduced rates ($0.005 per run)
+- Real-time tracking with sub-second accuracy
+- Minimum charge thresholds for cost efficiency
+
+### 2. Compute Resource Billing
+
+**Pricing Model:** Based on CPU time and memory consumption
+
+**User Story:** As a growing startup, I want to pay for compute resources based on actual usage, so that costs scale proportionally with my business activity.
+
+**Billing Components:**
+- **CPU Time**: Charged per CPU-hour consumed
+- **Memory Usage**: Charged per GB-hour of memory
+- **Processing Duration**: Combined metric for resource-intensive workflows
+- **Minimum Thresholds**: Ensure cost efficiency for small workflows
+
+### 3. Database Usage Billing
+
+**Pricing Model:** Query-based and transaction-based pricing
+
+**User Story:** As a data-driven startup, I want to pay for database operations based on actual queries and transactions, so that I can scale my data usage economically.
+
+**Billing Components:**
+- **Read Operations**: Lower rate for SELECT queries
+- **Write Operations**: Higher rate for INSERT/UPDATE/DELETE
+- **Data Transfer**: Based on volume of data processed
+- **Connection Time**: Duration of database connections
+
+## Startup-Friendly Features
+
+### Signup Credits
+
+<CodeGroup>
+
+```json New User Credit
+{
+  "user_id": "user-123",
+  "credit_amount": 50.00,
+  "currency": "USD",
+  "expiration_date": "2024-05-16T00:00:00Z",
+  "reason": "signup_bonus"
+}
+```
+
+```json Credit Usage
+{
+  "transaction_id": "txn-456",
+  "user_id": "user-123",
+  "amount": -0.25,
+  "remaining_balance": 49.75,
+  "description": "25 workflow runs"
+}
+```
+
+</CodeGroup>
+
+**Implementation:**
+- Automatic $50 credit on signup completion
+- 90-day expiration period
+- Credits consumed before payment methods
+- Notifications at 75% consumption
+- Clear visibility of remaining balance
+
+### Development-Friendly Pricing
+
+**Development Mode Benefits:**
+- 50% reduced rates for all resource types
+- Clear indication of development pricing in reports
+- Automatic transition to production rates when toggled
+- Abuse prevention through usage limits
+
+## Usage Tracking System
+
+### Real-time Metering
+
+```typescript
+interface UsageMeter {
+  trackWorkflowRun(workflowId: string, duration: number, status: string): void;
+  trackComputeUsage(cpuTime: number, memoryUsage: number): void;
+  trackDatabaseOperation(operation: string, dataVolume: number): void;
+  getUsageStats(userId: string, timeRange: TimeRange): UsageStats;
+}
+```
+
+### Usage Data Model
+
+```typescript
+interface UsageRecord {
+  id: string;
+  userId: string;
+  projectId: string;
+  resourceType: 'workflow' | 'compute' | 'database';
+  quantity: number;
+  unit: string;
+  cost: number;
+  timestamp: Date;
+  metadata: {
+    workflowName?: string;
+    duration?: number;
+    cpuTime?: number;
+    memoryUsage?: number;
+    operationType?: string;
+  };
+}
+```
+
+## Billing APIs
+
+### Usage Tracking
+
+<CodeGroup>
+
+```bash Record Workflow Run
+POST /api/billing/usage/workflow
+```
+
+```json Request
+{
+  "workflow_id": "wf-123",
+  "project_id": "proj-456",
+  "duration": 45.2,
+  "status": "completed",
+  "task_count": 5
+}
+```
+
+```json Response
+{
+  "usage_id": "usage-789",
+  "cost": 0.01,
+  "remaining_credits": 49.99
+}
+```
+
+</CodeGroup>
+
+<CodeGroup>
+
+```bash Get Usage Statistics
+GET /api/billing/usage?period=current_month
+```
+
+```json Response
+{
+  "period": "2024-02",
+  "total_cost": 125.50,
+  "breakdown": {
+    "workflow_runs": {
+      "count": 2500,
+      "cost": 25.00
+    },
+    "compute_resources": {
+      "cpu_hours": 45.2,
+      "memory_gb_hours": 128.5,
+      "cost": 75.25
+    },
+    "database_operations": {
+      "read_ops": 15000,
+      "write_ops": 3500,
+      "cost": 25.25
+    }
+  },
+  "credits_used": 0.00,
+  "payment_due": 125.50
+}
+```
+
+</CodeGroup>
+
+### Billing Management
+
+<CodeGroup>
+
+```bash Get Current Bill
+GET /api/billing/current
+```
+
+```json Response
+{
+  "billing_period": "2024-02",
+  "current_usage": 125.50,
+  "projected_total": 180.75,
+  "credits_remaining": 0.00,
+  "next_billing_date": "2024-03-01T00:00:00Z",
+  "payment_method": {
+    "type": "credit_card",
+    "last_four": "4242"
+  }
+}
+```
+
+</CodeGroup>
+
+## Dashboard Integration
+
+### Usage Dashboard Widget
+
+```typescript
+const UsageDashboard: React.FC = () => {
+  const { usage, loading } = useUsageMetrics();
+
+  return (
+    <div className="usage-dashboard">
+      <div className="usage-summary">
+        <h3>Current Month Usage</h3>
+        <div className="total-cost">${usage.totalCost.toFixed(2)}</div>
+        <div className="projected">Projected: ${usage.projectedTotal.toFixed(2)}</div>
+      </div>
+
+      <div className="usage-breakdown">
+        <div className="usage-item">
+          <span>Workflow Runs</span>
+          <span>{usage.workflowRuns.count} runs</span>
+          <span>${usage.workflowRuns.cost.toFixed(2)}</span>
+        </div>
+        <div className="usage-item">
+          <span>Compute Resources</span>
+          <span>{usage.compute.cpuHours.toFixed(1)} CPU-hrs</span>
+          <span>${usage.compute.cost.toFixed(2)}</span>
+        </div>
+        <div className="usage-item">
+          <span>Database Operations</span>
+          <span>{usage.database.totalOps} ops</span>
+          <span>${usage.database.cost.toFixed(2)}</span>
+        </div>
+      </div>
+
+      {usage.creditsRemaining > 0 && (
+        <div className="credits-remaining">
+          <Icon name="gift" />
+          <span>${usage.creditsRemaining.toFixed(2)} credits remaining</span>
+        </div>
+      )}
+    </div>
+  );
+};
+```
+
+### Budget Alerts
+
+```typescript
+interface BudgetAlert {
+  id: string;
+  userId: string;
+  threshold: number;
+  currentUsage: number;
+  alertType: 'warning' | 'critical';
+  message: string;
+  createdAt: Date;
+}
+
+const BudgetAlerts: React.FC = () => {
+  const { alerts } = useBudgetAlerts();
+
+  return (
+    <div className="budget-alerts">
+      {alerts.map(alert => (
+        <div key={alert.id} className={`alert alert-${alert.alertType}`}>
+          <Icon name="exclamation-triangle" />
+          <div className="alert-content">
+            <h4>Budget Alert</h4>
+            <p>{alert.message}</p>
+            <div className="usage-progress">
+              <div 
+                className="progress-bar" 
+                style={{ width: `${(alert.currentUsage / alert.threshold) * 100}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+```
+
+## Payment Processing
+
+### Payment Methods
+
+<CodeGroup>
+
+```bash Add Payment Method
+POST /api/billing/payment-methods
+```
+
+```json Request
+{
+  "type": "credit_card",
+  "token": "stripe_token_123",
+  "is_default": true
+}
+```
+
+```json Response
+{
+  "payment_method_id": "pm-456",
+  "type": "credit_card",
+  "last_four": "4242",
+  "expires": "12/2027",
+  "is_default": true
+}
+```
+
+</CodeGroup>
+
+### Invoice Generation
+
+```typescript
+interface Invoice {
+  id: string;
+  userId: string;
+  billingPeriod: string;
+  lineItems: LineItem[];
+  subtotal: number;
+  creditsApplied: number;
+  total: number;
+  status: 'draft' | 'sent' | 'paid' | 'overdue';
+  dueDate: Date;
+  paidAt?: Date;
+}
+
+interface LineItem {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  metadata: Record<string, any>;
+}
+```
+
+## Pricing Tiers
+
+### Standard Pricing
+
+| Resource Type | Unit | Price | Development Price |
+|---------------|------|-------|-------------------|
+| Workflow Runs | Per execution | $0.01 | $0.005 |
+| CPU Time | Per CPU-hour | $0.10 | $0.05 |
+| Memory | Per GB-hour | $0.02 | $0.01 |
+| Database Reads | Per 1000 operations | $0.05 | $0.025 |
+| Database Writes | Per 1000 operations | $0.10 | $0.05 |
+
+### Volume Discounts
+
+- **10,000+ workflow runs/month**: 10% discount
+- **100+ CPU-hours/month**: 15% discount
+- **1M+ database operations/month**: 20% discount
+
+## Implementation Phases
+
+### Phase 1: Core Billing Infrastructure (2 weeks)
+
+- [ ] Usage tracking system
+- [ ] Basic billing calculations
+- [ ] Credit system implementation
+- [ ] Database schema and models
+
+### Phase 2: API Development (1 week)
+
+- [ ] Usage recording endpoints
+- [ ] Billing query APIs
+- [ ] Payment method management
+- [ ] Invoice generation
+
+### Phase 3: Dashboard Integration (1 week)
+
+- [ ] Usage dashboard widgets
+- [ ] Budget alerts and notifications
+- [ ] Payment method management UI
+- [ ] Invoice viewing and download
+
+### Phase 4: Advanced Features (1 week)
+
+- [ ] Volume discounts
+- [ ] Development mode pricing
+- [ ] Detailed usage analytics
+- [ ] Export capabilities
+
+## Security and Compliance
+
+### Data Protection
+
+- **PCI DSS Compliance**: Secure payment data handling
+- **Data Encryption**: All billing data encrypted at rest and in transit
+- **Access Controls**: Role-based access to billing information
+- **Audit Logging**: Complete audit trail for all billing operations
+
+### Privacy Considerations
+
+- **Data Retention**: Usage data retained for 7 years for tax purposes
+- **User Consent**: Clear consent for billing data collection and processing
+- **Data Portability**: Users can export their billing data
+- **Right to Deletion**: Billing data deleted upon account closure (after retention period)
+
+<Warning>
+All billing calculations must be auditable and reproducible. Implement comprehensive logging for debugging and compliance purposes.
+</Warning>
+
+<Note>
+The billing system is designed to grow with the platform. Start with core functionality and expand based on user feedback and business requirements.
+</Note>

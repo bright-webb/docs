@@ -1,0 +1,113 @@
+---
+title: "Wait Task"
+description: "Pause workflow execution for a duration or until a scheduled time"
+icon: "clock"
+---
+
+## Overview
+
+The Wait task pauses workflow execution. It supports simple durations, cron expressions, and human-readable schedules (daily, weekly, etc.).
+
+## Configuration
+
+The task kind is `wait`.
+
+### Parameters
+
+| Parameter  | Type       | Required | Description                                                      |
+| :--------- | :--------- | :------- | :--------------------------------------------------------------- |
+| `type`     | string     | No       | Wait strategy: `duration` (default) or `cron`/`schedule`.        |
+| `duration` | string     | Yes\*    | Time to wait (e.g., "30s", "5m"). Required for `type: duration`. |
+| `schedule` | string/obj | Yes\*    | Schedule config. Required for `type: cron`.                      |
+
+### Duration Format
+
+- `s` - seconds (e.g., "30s")
+- `m` - minutes (e.g., "5m")
+- `h` - hours (e.g., "2h")
+
+## Examples
+
+### Simple Delay
+
+Wait for a specific duration.
+
+```yaml
+- name: "pause_execution"
+  kind: "wait"
+  params:
+    duration: "5m"
+```
+
+### Schedule: Interval
+
+Run every X duration (useful in loops).
+
+```yaml
+- name: "wait_interval"
+  kind: "wait"
+  params:
+    type: "schedule"
+    schedule:
+      every: "10m"
+```
+
+### Schedule: Daily
+
+Wait until a specific time of day.
+
+```yaml
+- name: "wait_until_morning"
+  kind: "wait"
+  params:
+    type: "schedule"
+    schedule:
+      frequency: "daily"
+      time: "09:00"
+```
+
+### Schedule: Weekly
+
+Wait until a specific day and time.
+
+```yaml
+- name: "wait_for_monday"
+  kind: "wait"
+  params:
+    type: "schedule"
+    schedule:
+      frequency: "weekly"
+      day: "monday"
+      time: "09:00"
+```
+
+### Schedule: Cron Expression
+
+Use standard cron syntax.
+
+```yaml
+- name: "wait_cron"
+  kind: "wait"
+  params:
+    type: "cron"
+    schedule: "0 9 * * 1" # Every Monday at 9am
+```
+
+## Output
+
+The task returns details about the wait period:
+
+```json
+{
+  "wait_duration": "5m0s",
+  "wait_seconds": 300,
+  "wait_type": "duration",
+  "wait_completed_at": "2023-10-27T10:05:00Z"
+}
+```
+
+## Best Practices
+
+- **State Persistence**: Workflows are persisted during long waits, so they survive server restarts.
+- **Dynamic Waits**: Use variables for dynamic durations: `duration: "{{input.delay}}s"`.
+- **Loops**: Use `type: schedule` inside loops to create periodic tasks.

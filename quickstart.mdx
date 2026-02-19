@@ -1,80 +1,521 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Separate business logic from your app in 5 minutes"
 ---
 
-## Get started in three steps
+## Overview
 
-Get your documentation site running locally and make your first customization.
+This guide shows you how to move business logic out of your application code and into OpsNode. You'll build a simple user onboarding flow that:
 
-### Step 1: Set up your local environment
+1. Sends a welcome email
+2. Creates a billing account
+3. Tracks analytics
+4. Schedules a follow-up email
+
+All without cluttering your application code.
+
+## Step 1: Create Your Account
+
+<Steps>
+  <Step title="Sign Up">
+    Visit [app.opsnode.io](https://app.opsnode.io) and create your account
+  </Step>
+
+  <Step title="Create Project">
+    After login, create your first project. You'll receive:
+    - **API Key** - For project identifier and triggering of logic
+    - **WebSocket Endpoint** - For real-time updates when a channel is created
+  </Step>
+</Steps>
+
+<Warning>
+  Store your API key securely - never commit it to version control!
+</Warning>
+
+## Step 2: Define Business Logic
+
+Let's create your first business logic workflow.
+
+<Steps>
+  <Step title="Open Workflow Editor">
+    In the OpsNode dashboard, click **Workflows** → **Create New**
+  </Step>
+
+  <Step title="Paste This YAML">
+    ```yaml
+    name: user-onboarding
+    version: "1.0"
+    description: Handle all post-signup business logic
+    type: flow
+
+    tasks:
+      - name: send_welcome
+        kind: email
+        config_ref: smtp_config
+        params:
+          to: "{{ input.email }}"
+          subject: "Welcome to our platform!"
+          path: "https://bucket.opsnode.io/templates/welcome.html"
+          data:
+            name: "{{ input.name }}"
+
+      - name: create_billing
+        kind: http
+        params:
+          url: "https://api.stripe.com/v1/customers"
+          method: POST
+          headers:
+            Authorization: "Bearer {{ secrets.STRIPE_KEY }}"
+          body:
+            email: "{{ input.email }}"
+            name: "{{ input.name }}"
+            amount: "{{ input.amout }}
+
+      - name: track_signup
+        kind: http
+        params:
+          url: "https://analytics.api/events"
+          method: POST
+          body:
+            event: user_signup
+            user_id: "{{ input.user_id }}"
+            properties:
+              email: "{{ input.email }}"
+
+      - name: broadcast_complete
+        kind: response
+        params:
+          data:
+            status: onboarding_complete
+          broadcast:
+            channel: "user_{{ input.user_id }}"
+            event: onboarding.complete
+            data:
+              message: "Welcome! Your account is ready."
+
+      - name: wait_24h
+        kind: wait
+        params:
+          duration: 24h
+
+      - name: send_followup
+        kind: email
+        config_ref: smtp_config
+        params:
+          to: "{{ input.email }}"
+          subject: "Getting started guide"
+          path: "bucket.opsnode.io/templates/guide.html"
+    ```
+
+  </Step>
+
+  <Step title="Configure SMTP">
+    Before the workflow can send emails, create an SMTP config:
+    
+    1. Go to **Configs** → **Create Config**
+    2. Name it `smtp_config`
+    3. Add your SMTP settings:
+    
+    ```yaml
+    host: smtp.gmail.com
+    port: 587
+    username: your-email@gmail.com
+    password: "{{ secrets.SMTP_PASSWORD }}"
+    use_tls: true
+    ```
+    
+    4. Add `SMTP_PASSWORD` to your **Secrets** vault
+    5. Add `STRIPE_KEY` to your **Secrets** vault
+  </Step>
+
+  <Step title="Test Run">
+    Click **Test Run** and provide sample input:
+    
+    ```json
+    {
+      "user_id": "123",
+      "email": "test@example.com",
+      "name": "John Doe"
+    }
+    ```
+    
+    <Check>
+      Watch as each task executes in real-time!
+    </Check>
+  </Step>
+</Steps>
+
+## Step 3: Trigger from Your App
+
+Now integrate OpsNode into your backend. (This can also be executed from the terminal to run asynchronously)
+
+<Tabs>
+  <Tab title="Laravel">
+    ### Install SDK
+    ```bash
+    composer require opsnode/laravel-sdk
+    ```
+    
+    ### Configure
+    ```bash .env
+    OPSNODE_API_KEY=your_api_key_here
+    OPSNODE_REGION=us-east-1
+    ```
+    
+    ### Clean Up Your Controller
+    ```php
+    <?php
+
+    namespace App\Http\Controllers;
+
+    use App\Models\User;
+    use Illuminate\Http\Request;
+    use OpsNode;
+
+    class UserController extends Controller
+    {
+        public function store(Request $request)
+        {
+            // 1. Core functionality only
+            $validated = $request->validate([
+                'name' => 'required|string',
+                'email' => 'required|email|unique:users',
+                'password' => 'required|min:8'
+            ]);
+
+            $user = User::create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => bcrypt($validated['password'])
+            ]);
+
+            // 2. Trigger business logic.
+            OpsNode::runAsync('user-onboarding', [
+                'user_id' => $user->id,
+                'email' => $user->email,
+                'name' => $user->name
+            ]);
+
+            // 3. Return immediately
+            return response()->json([
+                'user' => $use
+            ]);
+        }
+    }
+    ```
+
+    **That's it!** Your controller is now clean and focused.
+
+  </Tab>
+
+  <Tab title="Express/Node.js">
+    ### Install SDK
+    ```bash
+    npm install @opsnode/sdk
+    ```
+    
+    ### Configure
+    ```bash .env
+    OPSNODE_API_KEY=your_api_key_here
+    OPSNODE_REGION=us-east-1
+    ```
+    
+    ### Clean Up Your Route
+    ```typescript
+    import express from 'express';
+    import { OpsNodeClient } from '@opsnode/sdk';
+    import { User } from './models';
+
+    const app = express();
+    const opsnode = new OpsNodeClient({
+      apiKey: process.env.OPSNODE_API_KEY
+    });
+
+    app.post('/api/users', async (req, res) => {
+      // 1. Core functionality only
+      const user = await User.create({
+        name: req.body.name,
+        email: req.body.email,
+        password: await hashPassword(req.body.password)
+      });
+
+      // 2. Trigger business logic
+      opsnode.runAsync('user-onboarding', {
+        user_id: user.id,
+        email: user.email,
+        name: user.name
+      });
+
+      res.json({
+        user,
+      });
+    });
+    ```
+
+  </Tab>
+
+  <Tab title="Flask/Python">
+    ### Install SDK
+    ```bash
+    pip install opsnode-sdk
+    ```
+    
+    ### Configure
+    ```bash .env
+    OPSNODE_API_KEY=your_api_key_here
+    OPSNODE_REGION=us-east-1
+    ```
+    
+    ### Clean Up Your Route
+    ```python
+    from flask import Flask, request, jsonify
+    from opsnode import OpsNodeClient
+    import os
+
+    app = Flask(__name__)
+    opsnode = OpsNodeClient(api_key=os.getenv('OPSNODE_API_KEY'))
+
+    @app.route('/api/users', methods=['POST'])
+    async def create_user():
+        # 1. Core functionality
+        user = User(
+            name=request.json['name'],
+            email=request.json['email'],
+            password=hash_password(request.json['password'])
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        # 2. Trigger business logic
+        await opsnode.run_async('user-onboarding', {
+            'user_id': user.id,
+            'email': user.email,
+            'name': user.name
+        })
+        return jsonify({
+            'user': user.to_dict(),
+            'channel': f'user_{user.id}'
+        })
+    ```
+
+  </Tab>
+
+  <Tab title="cURL">
+    ### Direct HTTP Call
+    ```bash
+    curl -X POST https://api.opsnode.io/v1/workflows/user-onboarding/execute \
+      -H "Authorization: Bearer YOUR_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "user_id": "123",
+        "email": "user@example.com",
+        "name": "John Doe"
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+## Step 4: Add Real-time Updates (Optional)
+
+Show users live progress as business logic executes.
+
+<Tabs>
+  <Tab title="React">
+    ```typescript
+    import { OpsNodeClient } from '@opsnode/sdk';
+    import { useState } from 'react';
+
+    function SignupForm() {
+      const [status, setStatus] = useState('idle');
+      const client = new OpsNodeClient({
+        apiKey: process.env.NEXT_PUBLIC_OPSNODE_API_KEY
+      });
+
+      async function handleSignup(data) {
+        // Create user via your backend
+        const response = await fetch('/api/users', {
+          method: 'POST',
+          body: JSON.stringify(data)
+        });
+
+        const { user, channel } = await response.json();
+
+        // Subscribe to real-time updates
+        client.subscribe(channel, (event) => {
+          if (event.event === 'onboarding.complete') {
+            setStatus('complete');
+            showNotification(event.data.message);
+          }
+        });
+
+        setStatus('processing');
+      }
+
+      return (
+        <form onSubmit={handleSignup}>
+          {/* ... form fields ... */}
+          {status === 'processing' && <p>Setting up your account...</p>}
+          {status === 'complete' && <p>✓ Welcome! Redirecting...</p>}
+        </form>
+      );
+    }
+    ```
+
+  </Tab>
+
+  <Tab title="Vue">
+    ```vue
+    <script setup>
+    import { ref } from 'vue';
+    import { OpsNodeClient } from '@opsnode/sdk';
+
+    const status = ref('idle');
+    const client = new OpsNodeClient({
+      apiKey: import.meta.env.VITE_OPSNODE_API_KEY
+    });
+
+    async function handleSignup(data) {
+      const response = await fetch('/api/users', {
+        method: 'POST',
+        body: JSON.stringify(data)
+      });
+
+      const { user, channel } = await response.json();
+
+      client.subscribe(channel, (event) => {
+        if (event.event === 'onboarding.complete') {
+          status.value = 'complete';
+        }
+      });
+
+      status.value = 'processing';
+    }
+    </script>
+
+    <template>
+      <form @submit.prevent="handleSignup">
+        <!-- form fields -->
+        <p v-if="status === 'processing'">Setting up your account...</p>
+        <p v-if="status === 'complete'">✓ Welcome!</p>
+      </form>
+    </template>
+    ```
+
+  </Tab>
+</Tabs>
+
+## What You've Accomplished
 
 <AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
+  <Accordion title="Separated Business Logic">
+    Your application code is now clean and focused. All complex operations
+    (emails, API calls, delays) live in OpsNode.
   </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
+
+  <Accordion title="Non-blocking Execution">
+    User signup returns instantly. Business logic executes asynchronously
+    without blocking requests.
+  </Accordion>
+
+  <Accordion title="Scheduling Built-in">
+    The 24-hour delay before the follow-up email works automatically - no cron
+    jobs or workers needed.
+  </Accordion>
+
+  <Accordion title="Real-time Updates">
+    Your frontend receives live updates as business logic executes via
+    WebSocket.
+  </Accordion>
+
+  <Accordion title="Reusable Logic">
+    This same workflow can be triggered from your web app, mobile API, admin
+    panel, or anywhere else.
   </Accordion>
 </AccordionGroup>
 
-### Step 2: Deploy your changes
+## Before vs. After
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+### Before OpsNode 
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```php Cluttered Controller
+public function store(Request $request)
+{
+    $user = User::create($request->validated());
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    // Business logic clutters your code
+    Mail::to($user->email)->send(new WelcomeEmail($user));
+    Http::post('https://billing-api/customers', [...]);
+    Http::post('https://analytics-api/events', [...]);
 
-### Step 3: Go live
+    // How do we schedule the follow-up?
+    // Need to set up queues, workers, schedulers...
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    return response()->json($user);
+}
+```
 
-## Next steps
+### After OpsNode
 
-Now that you have your docs running, explore these key features:
+```php Clean Controller
+public function store(Request $request)
+{
+    $user = User::create($request->validated());
+
+    OpsNode::runAsync('user-onboarding', [
+        'user_id' => $user->id,
+        'email' => $user->email,
+        'name' => $user->name
+    ]);
+
+    return response()->json([
+        'user' => $user
+    ]);
+}
+```
+
+All business logic is centralized, version-controlled, and reusable!
+
+## Next Steps
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Explore Task Types" icon="puzzle-piece" href="/tasks/overview">
+    Learn about all available business logic operations
+  </Card>
+  <Card
+    title="Real-time Systems"
+    icon="tower-broadcast"
+    href="/concepts/realtime"
+  >
+    Build reactive backends with broadcasts
+  </Card>
+  <Card title="Development Guide" icon="book-open" href="/development">
+    Best practices for separating business logic
+  </Card>
+  <Card title="SDK Documentation" icon="code" href="/sdk/overview">
+    Deep dive into your language's SDK
+  </Card>
 </CardGroup>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+## Common Questions
+
+<AccordionGroup>
+  <Accordion title="What happens if OpsNode is down?">
+    Your app continues working normally - only the business logic execution is
+    delayed. OpsNode has automatic failover and high availability.
+  </Accordion>
+
+  <Accordion title="Can I run business logic synchronously?">
+    Yes! Use `OpsNode::run()` instead of `runAsync()` to wait for completion
+    before responding.
+  </Accordion>
+
+  <Accordion title="How do I handle errors in business logic?">
+    OpsNode automatically retries failed tasks. You can also define error
+    handling tasks in your workflow and receive error in your logs.
+  </Accordion>
+
+  <Accordion title="Can I modify business logic without deploying my app?">
+    Yes! Update your YAML workflows, validate, test and re-register. Changes take
+    effect immediately without any app deployment.
+  </Accordion>
+</AccordionGroup>

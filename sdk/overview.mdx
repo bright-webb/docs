@@ -1,0 +1,375 @@
+---
+title: "SDK Overview"
+description: "Trigger business logic from any backend"
+icon: "code"
+---
+
+## Choose Your SDK
+
+OpsNode provides official SDKs for all major backend languages. Each SDK lets you trigger business logic and receive real-time updates with minimal code.
+
+<CardGroup cols={3}>
+  <Card title="TypeScript/Node.js" icon="js" href="/sdk/typescript">
+    For Next.js, Express, Nest.js apps
+  </Card>
+  <Card title="PHP" icon="php" href="/sdk/php">
+    For vanilla PHP applications
+  </Card>
+  <Card title="Laravel" icon="laravel" href="/sdk/laravel">
+    Laravel-specific features & artisan commands
+  </Card>
+  <Card title="Python" icon="python" href="/sdk/python">
+    For Flask, Django, FastAPI apps
+  </Card>
+  <Card title="Go" icon="golang" href="/sdk/go">
+    High-performance Go integration
+  </Card>
+  <Card
+    title="REST API"
+    icon="network-wired"
+    href="/api-reference/introduction"
+  >
+    Direct HTTP integration for any language
+  </Card>
+</CardGroup>
+
+## Core Concepts
+
+All SDKs provide two main capabilities:
+
+### 1. Trigger Business Logic
+
+Execute your OpsNode workflows from any backend:
+
+<CodeGroup>
+
+```typescript TypeScript/Node.js
+import { OpsNodeClient } from "@opsnode/sdk";
+
+const client = new OpsNodeClient({
+  apiKey: process.env.OPSNODE_API_KEY,
+});
+
+// Trigger business logic
+await client.run("user-onboarding", {
+  user_id: 123,
+  email: "user@example.com",
+});
+```
+
+```php Laravel
+use OpsNode;
+
+// Trigger business logic
+OpsNode::run('user-onboarding', [
+    'user_id' => $user->id,
+    'email' => $user->email
+]);
+```
+
+```python Python
+from opsnode import OpsNodeClient
+
+client = OpsNodeClient(api_key=os.getenv('OPSNODE_API_KEY'))
+
+# Trigger business logic
+await client.run('user-onboarding', {
+    'user_id': 123,
+    'email': 'user@example.com'
+})
+```
+
+```go Go
+import "github.com/opsnode/opsnode-go-sdk/client"
+
+c := client.New(client.Config{
+    APIKey: os.Getenv("OPSNODE_API_KEY"),
+})
+
+// Trigger business logic
+result, err := c.Run(ctx, "user-onboarding", map[string]interface{}{
+    "user_id": 123,
+    "email":   "user@example.com",
+})
+```
+
+</CodeGroup>
+
+### 2. Receive Real-time Updates
+
+Subscribe to channels and get live updates as business logic executes:
+
+<CodeGroup>
+
+```typescript TypeScript (Frontend)
+// Subscribe to real-time updates
+client.subscribe("user_123", (event) => {
+  if (event.event === "onboarding.email_sent") {
+    showNotification("Welcome email sent!");
+  }
+  if (event.event === "onboarding.complete") {
+    redirectTo("/dashboard");
+  }
+});
+```
+
+```php Laravel (Backend Events)
+// Listen for OpsNode events
+Event::listen(OpsNodeEventReceived::class, function ($event) {
+    if ($event->event === 'payment.completed') {
+        // Update order status
+        Order::find($event->data['order_id'])
+            ->update(['status' => 'paid']);
+    }
+});
+```
+
+```python Python
+# Subscribe to events
+async def on_event(event):
+    if event['event'] == 'processing.complete':
+        print(f"Processing done: {event['data']}")
+
+await client.subscribe('order_456', on_event)
+```
+
+</CodeGroup>
+
+## Integration Patterns
+
+### Pattern 1: Fire-and-Forget
+
+Trigger business logic without waiting for completion:
+
+```php
+// Your application
+public function createUser(Request $request)
+{
+    $user = User::create($request->validated());
+
+    // Trigger business logic (non-blocking)
+    OpsNode::runAsync('user-onboarding', [
+        'user_id' => $user->id
+    ]);
+
+    // Return immediately
+    return response()->json($user);
+}
+```
+
+### Pattern 2: Wait for Completion
+
+Wait for business logic to finish before responding:
+
+```typescript
+app.post("/orders", async (req, res) => {
+  const order = await Order.create(req.body);
+
+  // Wait for completion
+  const result = await client.run("process-order", {
+    order_id: order.id,
+  });
+
+  // Response includes execution results
+  res.json({
+    order,
+    processing: result.data,
+  });
+});
+```
+
+### Pattern 3: Real-time Progress
+
+Stream progress updates to frontend:
+
+```typescript
+// Backend
+app.post("/documents/process", async (req, res) => {
+  const doc = await Document.create(req.body);
+
+  // Trigger processing (async)
+  client.runAsync("process-document", { doc_id: doc.id });
+
+  // Return channel for frontend to subscribe
+  res.json({
+    document: doc,
+    channel: `document_${doc.id}`,
+  });
+});
+
+// Frontend
+async function processDocument(file) {
+  // Subscribe BEFORE triggering
+  client.subscribe(`document_${docId}`, (event) => {
+    if (event.event === "document.uploaded") setProgress(33);
+    if (event.event === "document.processing") setProgress(66);
+    if (event.event === "document.complete") setProgress(100);
+  });
+
+  // Trigger via your backend
+  await fetch("/api/documents/process", {
+    method: "POST",
+    body: formData,
+  });
+}
+```
+
+### Pattern 4: Event-Driven Architecture
+
+React to business logic events in your backend:
+
+```php Laravel
+// Listen for specific events
+Event::listen(OpsNodeEventReceived::class, function ($event) {
+    match ($event->event) {
+        'order.payment_failed' => $this->handlePaymentFailure($event->data),
+        'user.verification_complete' => $this->grantAccess($event->data),
+        'subscription.renewed' => $this->sendThankYou($event->data),
+        default => null
+    };
+});
+```
+
+## Environment Setup
+
+### API Keys
+
+Get your API key from the OpsNode dashboard:
+
+1. Navigate to **Project Settings** → **API Keys**
+2. Create a new key with appropriate permissions
+3. Store in environment variables
+
+<CodeGroup>
+
+```bash .env (Node.js)
+OPSNODE_API_KEY=ops_sk_live_abc123...
+OPSNODE_REGION=us-east-1
+```
+
+```bash .env (Laravel)
+OPSNODE_API_KEY=ops_sk_live_abc123...
+OPSNODE_REGION=us-east-1
+OPSNODE_BROADCAST_ENABLED=true
+```
+
+```bash .env (Python)
+OPSNODE_API_KEY=ops_sk_live_abc123...
+OPSNODE_REGION=us-east-1
+```
+
+</CodeGroup>
+
+<Warning>
+  **Never commit API keys to version control!** Use environment variables or
+  secret management services.
+</Warning>
+
+### Regions
+
+OpsNode operates in multiple regions for low latency:
+
+- `us-east-1` - US East (Virginia)
+- `us-west-1` - US West (California)
+- `eu-west-1` - Europe (Ireland)
+- `ap-southeast-1` - Asia Pacific (Singapore)
+
+## Error Handling
+
+All SDKs provide consistent error handling:
+
+<CodeGroup>
+
+```typescript TypeScript
+try {
+  await client.run('process-payment', { ... });
+} catch (error) {
+  if (error.code === 'WORKFLOW_NOT_FOUND') {
+    console.error('Workflow does not exist');
+  } else if (error.code === 'EXECUTION_FAILED') {
+    console.error('Business logic failed:', error.details);
+  }
+}
+```
+
+```php Laravel
+try {
+    OpsNode::run('process-payment', [...]);
+} catch (OpsNodeException $e) {
+    if ($e->getCode() === 'WORKFLOW_NOT_FOUND') {
+        Log::error('Workflow not found');
+    } elseif ($e->getCode() === 'EXECUTION_FAILED') {
+        Log::error('Execution failed: ' . $e->getMessage());
+    }
+}
+```
+
+```python Python
+try:
+    await client.run('process-payment', {...})
+except WorkflowNotFoundError:
+    print('Workflow does not exist')
+except ExecutionFailedError as e:
+    print(f'Business logic failed: {e.details}')
+```
+
+</CodeGroup>
+
+## Idempotency
+
+Prevent duplicate executions with idempotency keys:
+
+```typescript
+await client.run(
+  "charge-payment",
+  { amount: 100, order_id: "123" },
+  { executionId: "order-123-payment" }, // Idempotency key
+);
+
+// Subsequent calls with same key return original result
+await client.run(
+  "charge-payment",
+  { amount: 100, order_id: "123" },
+  { executionId: "order-123-payment" }, // Same key - won't execute twice
+);
+```
+
+## Monitoring & Debugging
+
+### Check Execution Status
+
+```typescript
+const runId = await client.runAsync('long-process', { ... });
+
+// Later, check status
+const status = await client.getStatus(runId);
+console.log(status.state); // 'pending', 'running', 'completed', 'failed'
+```
+
+### View Execution Logs
+
+All executions are logged in the OpsNode dashboard:
+
+1. Navigate to **Workflows** → **Runs**
+2. Find your execution by run ID
+3. View detailed task-by-task logs
+4. See exact inputs/outputs for debugging
+
+## Next Steps
+
+Choose your SDK and get started:
+
+<CardGroup cols={2}>
+  <Card title="TypeScript SDK" icon="js" href="/sdk/typescript">
+    For Next.js, React, Node.js apps
+  </Card>
+  <Card title="Laravel SDK" icon="laravel" href="/sdk/laravel">
+    First-class Laravel integration
+  </Card>
+  <Card title="Python SDK" icon="python" href="/sdk/python">
+    For Flask, Django, FastAPI
+  </Card>
+  <Card title="Go SDK" icon="golang" href="/sdk/go">
+    High-performance Go client
+  </Card>
+</CardGroup>

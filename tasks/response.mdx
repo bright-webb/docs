@@ -1,0 +1,384 @@
+---
+title: "Response Task"
+description: "Format output and broadcast real-time events"
+icon: "paper-plane"
+---
+
+## Overview
+
+The **Response** task is used to format the final output of a workflow and optionally broadcast real-time events to connected WebSocket clients. This is the primary way to create reactive systems with OpsNode.
+
+## Configuration
+
+```yaml
+- id: send_response
+  kind: response
+  params:
+    data:
+      status: "success"
+      result: "${tasks.process.output}"
+    broadcast: # Optional
+      channel: "user_${input.user_id}"
+      event: "workflow.completed"
+      data:
+        message: "Processing complete!"
+        progress: 100
+```
+
+### Parameters
+
+| Parameter   | Type   | Required | Description                                      |
+| ----------- | ------ | -------- | ------------------------------------------------ |
+| `data`      | object | Yes      | The data to return as workflow output            |
+| `broadcast` | object | No       | Broadcasting configuration for real-time updates |
+
+### Broadcast Object
+
+| Field     | Type   | Required | Description                                                   |
+| --------- | ------ | -------- | ------------------------------------------------------------- |
+| `channel` | string | Yes      | Channel name to broadcast to (supports variable substitution) |
+| `event`   | string | Yes      | Event name (e.g., "order.completed", "progress.update")       |
+| `data`    | object | Yes      | Payload to send to subscribers                                |
+
+## Examples
+
+### Basic Response
+
+```yaml
+- id: return_user
+  kind: response
+  params:
+    data:
+      user_id: "${tasks.create_user.output.last_insert_id}"
+      email: "${input.email}"
+      created_at: "${api.timestamp}"
+```
+
+### Response with Broadcast
+
+```yaml
+- id: notify_completion
+  kind: response
+  params:
+    data:
+      status: "completed"
+      order_id: "${input.order_id}"
+    broadcast:
+      channel: "order_${input.order_id}"
+      event: "order.completed"
+      data:
+        order_id: "${input.order_id}"
+        total: "${tasks.calculate_total.output.amount}"
+        items: "${tasks.fetch_items.output.rows}"
+```
+
+### Progress Updates
+
+Use multiple response tasks throughout your workflow to broadcast progress:
+
+```yaml
+name: Video Processing
+slug: process-video
+
+tasks:
+  # Step 1: Upload
+  - id: upload_video
+    kind: storage
+    config_ref: s3_config
+    params:
+      action: "upload"
+      source: "${input.file_path}"
+      destination: "videos/${input.video_id}.mp4"
+
+  - id: broadcast_uploaded
+    kind: response
+    params:
+      data:
+        step: "uploaded"
+      broadcast:
+        channel: "video_${input.video_id}"
+        event: "video.uploaded"
+        data:
+          progress: 25
+          message: "Video uploaded successfully"
+          url: "${tasks.upload_video.output.url}"
+
+  # Step 2: Transcode
+  - id: transcode_video
+    kind: http
+    params:
+      url: "https://api.transcoder.com/jobs"
+      method: POST
+      body:
+        video_url: "${tasks.upload_video.output.url}"
+        formats: ["720p", "1080p", "4k"]
+
+  - id: broadcast_transcoding
+    kind: response
+    params:
+      data:
+        step: "transcoding"
+      broadcast:
+        channel: "video_${input.video_id}"
+        event: "video.transcoding"
+        data:
+          progress: 50
+          message: "Transcoding video..."
+          job_id: "${tasks.transcode_video.output.body.job_id}"
+
+  # Step 3: Generate Thumbnail
+  - id: generate_thumbnail
+    kind: http
+    params:
+      url: "https://api.transcoder.com/thumbnail"
+      method: POST
+      body:
+        video_url: "${tasks.upload_video.output.url}"
+        timestamp: "00:00:05"
+
+  - id: broadcast_thumbnail
+    kind: response
+    params:
+      data:
+        step: "thumbnail"
+      broadcast:
+        channel: "video_${input.video_id}"
+        event: "video.thumbnail_generated"
+        data:
+          progress: 75
+          message: "Thumbnail created"
+          thumbnail_url: "${tasks.generate_thumbnail.output.body.url}"
+
+  # Step 4: Complete
+  - id: save_metadata
+    kind: db_insert
+    config_ref: main_db
+    params:
+      table: videos
+      fields:
+        id: "${input.video_id}"
+        url: "${tasks.upload_video.output.url}"
+        thumbnail: "${tasks.generate_thumbnail.output.body.url}"
+        status: "ready"
+
+  - id: broadcast_complete
+    kind: response
+    params:
+      data:
+        status: "completed"
+        video_id: "${input.video_id}"
+        url: "${tasks.upload_video.output.url}"
+        thumbnail: "${tasks.generate_thumbnail.output.body.url}"
+      broadcast:
+        channel: "video_${input.video_id}"
+        event: "video.ready"
+        data:
+          progress: 100
+          message: "Video is ready to watch!"
+          video_id: "${input.video_id}"
+```
+
+### Multi-Channel Broadcasting
+
+Broadcast to multiple channels for different audiences:
+
+```yaml
+- id: notify_all_stakeholders
+  kind: response
+  params:
+    data:
+      project_updated: true
+      project_id: "${input.project_id}"
+    broadcast:
+      channel: "project_${input.project_id}" # All project viewers
+      event: "project.updated"
+      data:
+        updated_by: "${input.user_name}"
+        changes: "${tasks.get_changes.output}"
+
+# Then notify the specific user
+- id: confirm_to_user
+  kind: response
+  params:
+    data:
+      saved: true
+    broadcast:
+      channel: "user_${input.user_id}" # Just the user
+      event: "save.confirmed"
+      data:
+        timestamp: "${api.timestamp}"
+        project: "${input.project_name}"
+```
+
+### Conditional Broadcasting
+
+Only broadcast when certain conditions are met:
+
+```yaml
+- id: check_priority
+  kind: condition
+  params:
+    if: "input.priority == 'urgent'"
+  next_tasks:
+    - broadcast_alert
+  on_failure:
+    - normal_response
+
+- id: broadcast_alert
+  kind: response
+  params:
+    data:
+      alert_sent: true
+    broadcast:
+      channel: "alerts"
+      event: "urgent.task"
+      data:
+        task_id: "${input.task_id}"
+        priority: "urgent"
+        assigned_to: "${input.assignee}"
+        deadline: "${input.deadline}"
+
+- id: normal_response
+  kind: response
+  params:
+    data:
+      task_created: true
+      task_id: "${input.task_id}"
+```
+
+## Frontend Integration
+
+### TypeScript/React
+
+```typescript
+import { OpsNodeClient } from '@opsnode/sdk';
+import { useState, useEffect } from 'react';
+
+function VideoPlayer({ videoId }: { videoId: string }) {
+  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState('uploading');
+  const [videoUrl, setVideoUrl] = useState('');
+
+  const client = new OpsNodeClient({
+    apiKey: process.env.NEXT_PUBLIC_OPSNODE_API_KEY!,
+    region: 'us-east-1'
+  });
+
+  useEffect(() => {
+    client.subscribe(`video_${videoId}`, (event) => {
+      setProgress(event.data.progress);
+
+      switch (event.event) {
+        case 'video.uploaded':
+          setStatus('uploaded');
+          break;
+        case 'video.transcoding':
+          setStatus('transcoding');
+          break;
+        case 'video.thumbnail_generated':
+          setStatus('generating thumbnail');
+          break;
+        case 'video.ready':
+          setStatus('ready');
+          setVideoUrl(event.data.url);
+          break;
+      }
+    });
+
+    return () => client.unsubscribe(`video_${videoId}`);
+  }, [videoId]);
+
+  return (
+    <div>
+      <div className="progress-bar">
+        <div style={{ width: `${progress}%` }} />
+      </div>
+      <p>Status: {status}</p>
+
+      {videoUrl && (
+        <video src={videoUrl} controls />
+      )}
+    </div>
+  );
+}
+```
+
+### Python
+
+```python
+from opsnode import OpsNodeClient
+
+client = OpsNodeClient(api_key="key", region="us-east-1")
+
+async def handle_video_events(event):
+    progress = event['data']['progress']
+    print(f"Progress: {progress}%")
+
+    if event['event'] == 'video.ready':
+        print(f"Video ready: {event['data']['video_id']}")
+        # Update UI, send notification, etc.
+
+await client.subscribe('video_123', handle_video_events)
+```
+
+## Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Progress Tracking" icon="bars-progress">
+    Show users real-time progress during long-running tasks
+  </Card>
+  <Card title="Notifications" icon="bell">
+    Push instant notifications when workflows complete
+  </Card>
+  <Card title="Live Dashboards" icon="chart-line">
+    Update analytics dashboards as data changes
+  </Card>
+  <Card title="Collaboration" icon="users">
+    Sync state across multiple users in real-time
+  </Card>
+</CardGroup>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use Unique Channels">
+    Always use resource-specific channel names (e.g., `order_${id}`, `user_${id}
+    `) to prevent data leaks between users.
+  </Accordion>
+
+  <Accordion title="Meaningful Event Names">
+    Use descriptive, hierarchical event names like `order.created`,
+    `payment.completed`, `video.processing` for easy filtering.
+  </Accordion>
+
+  <Accordion title="Don't Overbroadcast">
+    Only broadcast meaningful state changes. Too many events can overwhelm
+    clients and increase costs.
+  </Accordion>
+
+  <Accordion title="Include Context in Data">
+    Always include identifiers (IDs, timestamps) in broadcast data so clients
+    can correlate events.
+  </Accordion>
+</AccordionGroup>
+
+## Related
+
+- [Real-time Systems Guide](/concepts/realtime) - Complete guide to building reactive systems
+- [TypeScript SDK](/sdk/typescript) - Frontend event subscription
+- [WebSocket Task](/tasks/websocket) - Direct WebSocket messaging
+- [Notification Task](/tasks/notification) - Push notifications
+
+## Output
+
+The Response task returns the `data` object as the workflow's final output:
+
+```json
+{
+  "status": "completed",
+  "order_id": "12345",
+  "timestamp": "2024-01-15T10:30:00Z"
+}
+```
+
+Broadcasts are sent in parallel and do not affect the return value.

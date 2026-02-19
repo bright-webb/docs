@@ -1,0 +1,495 @@
+---
+title: Dashboard Real Data Integration Specification
+description: 'Integration of real-time data from opsnode-engine into the web dashboard'
+---
+
+# Dashboard Real Data Integration
+
+## Overview
+
+This specification outlines the enhancement of the OpsNode web dashboard to display real data from the opsnode-engine instead of mock or hardcoded data. The dashboard will provide users with accurate, real-time insights into their projects, workflows, and system performance.
+
+## Objectives
+
+<CardGroup cols={2}>
+  <Card
+    title="Real-time Metrics"
+    icon="chart-line"
+  >
+    Display actual system performance data including worker status, queue depth, and response times
+  </Card>
+  <Card
+    title="Live Workflow Data"
+    icon="workflow"
+  >
+    Show currently running workflows with real task counts and execution history
+  </Card>
+  <Card
+    title="Accurate Statistics"
+    icon="calculator"
+  >
+    Provide precise project statistics, usage metrics, and success rates from actual data
+  </Card>
+  <Card
+    title="Auto-refresh"
+    icon="refresh"
+  >
+    Implement automatic data updates without manual page refresh
+  </Card>
+</CardGroup>
+
+## User Stories
+
+### Real System Metrics Display
+
+**As a** user  
+**I want** to see real system metrics on the dashboard  
+**So that** I can monitor the actual performance of my OpsNode instance
+
+**Acceptance Criteria:**
+- Dashboard displays real worker status (active/idle workers)
+- Queue depth and processing rates are shown from actual queue data
+- Response times are calculated from actual workflow execution data
+- Success rates are computed from workflow run statistics
+- All metrics update automatically without page refresh
+
+### Real Active Workflows Display
+
+**As a** user  
+**I want** to see my actual running workflows on the dashboard  
+**So that** I can monitor which workflows are currently active
+
+**Acceptance Criteria:**
+- Dashboard shows workflows that are currently in "running" or "pending" status
+- Each workflow displays real task count from workflow definition
+- Execution frequency is calculated from actual workflow run history
+- Project names are fetched from the actual project data
+- Clicking on a workflow navigates to the workflow detail page
+
+### Real Project Statistics
+
+**As a** user  
+**I want** to see accurate project statistics  
+**So that** I can understand my project usage and activity
+
+**Acceptance Criteria:**
+- Recent projects section shows actual user projects
+- Project status indicators reflect real project states
+- Last updated timestamps are accurate
+- Project workflow counts are calculated from actual data
+- Success rates per project are computed from workflow runs
+
+## Data Sources and API Integration
+
+### System Metrics APIs
+
+<CodeGroup>
+
+```bash Worker Status
+GET /api/system/workers
+```
+
+```json Response
+{
+  "workers": {
+    "total": 10,
+    "active": 7,
+    "idle": 3
+  },
+  "performance": {
+    "cpu_usage": 45.2,
+    "memory_usage": 67.8
+  }
+}
+```
+
+</CodeGroup>
+
+<CodeGroup>
+
+```bash Queue Status
+GET /api/system/queue
+```
+
+```json Response
+{
+  "queues": [
+    {
+      "name": "default",
+      "depth": 25,
+      "processing_rate": 12.5,
+      "status": "active"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+### Workflow Data APIs
+
+<CodeGroup>
+
+```bash Active Workflows
+GET /api/workflow-runs/web?status=running
+```
+
+```json Response
+{
+  "workflow_runs": [
+    {
+      "id": "run-123",
+      "workflow_name": "process-upload",
+      "project_name": "social-app",
+      "status": "running",
+      "started_at": "2024-02-16T10:30:00Z",
+      "task_count": 5,
+      "completed_tasks": 3
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+<CodeGroup>
+
+```bash Workflow Statistics
+GET /api/workflows/web
+```
+
+```json Response
+{
+  "workflows": [
+    {
+      "id": 1,
+      "name": "process-upload",
+      "project_name": "social-app",
+      "total_runs": 1250,
+      "success_rate": 98.4,
+      "avg_duration": 45.2,
+      "last_run": "2024-02-16T09:15:00Z"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+## Data Models
+
+### SystemMetrics Interface
+
+```typescript
+interface SystemMetrics {
+  workers: {
+    total: number;
+    active: number;
+    idle: number;
+  };
+  queue: {
+    depth: number;
+    processingRate: number;
+  };
+  performance: {
+    avgResponseTime: number;
+    successRate: number;
+    totalRuns: number;
+  };
+}
+```
+
+### ActiveWorkflow Interface
+
+```typescript
+interface ActiveWorkflow {
+  id: number;
+  name: string;
+  projectName: string;
+  status: 'running' | 'pending';
+  taskCount: number;
+  completedTasks: number;
+  executionsToday: number;
+  lastRun?: Date;
+  duration?: number;
+}
+```
+
+### ProjectSummary Interface
+
+```typescript
+interface ProjectSummary {
+  id: number;
+  name: string;
+  slug: string;
+  status: 'active' | 'inactive';
+  workflowCount: number;
+  successRate: number;
+  lastActivity: Date;
+  totalRuns: number;
+}
+```
+
+## React Hooks Implementation
+
+### useSystemMetrics Hook
+
+```typescript
+export const useSystemMetrics = () => {
+  const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchMetrics = async () => {
+      try {
+        const [workersRes, queueRes, jobsRes] = await Promise.all([
+          api.get('/api/system/workers'),
+          api.get('/api/system/queue'),
+          api.get('/api/system/jobs?status=completed&limit=100')
+        ]);
+
+        const metrics: SystemMetrics = {
+          workers: workersRes.data.workers,
+          queue: {
+            depth: queueRes.data.queues.reduce((sum, q) => sum + q.depth, 0),
+            processingRate: queueRes.data.queues.reduce((sum, q) => sum + q.processing_rate, 0)
+          },
+          performance: calculatePerformanceMetrics(jobsRes.data.jobs)
+        };
+
+        setMetrics(metrics);
+      } catch (err) {
+        setError('Failed to fetch system metrics');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMetrics();
+    const interval = setInterval(fetchMetrics, 30000); // Refresh every 30 seconds
+
+    return () => clearInterval(interval);
+  }, []);
+
+  return { metrics, loading, error };
+};
+```
+
+### useActiveWorkflows Hook
+
+```typescript
+export const useActiveWorkflows = () => {
+  const [workflows, setWorkflows] = useState<ActiveWorkflow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchActiveWorkflows = async () => {
+      try {
+        const response = await api.get('/api/workflow-runs/web?status=running,pending');
+        const activeWorkflows = response.data.workflow_runs.map(run => ({
+          id: run.id,
+          name: run.workflow_name,
+          projectName: run.project_name,
+          status: run.status,
+          taskCount: run.task_count || 0,
+          completedTasks: run.completed_tasks || 0,
+          executionsToday: run.executions_today || 0,
+          lastRun: run.started_at ? new Date(run.started_at) : undefined,
+          duration: run.duration
+        }));
+
+        setWorkflows(activeWorkflows);
+      } catch (err) {
+        setError('Failed to fetch active workflows');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchActiveWorkflows();
+    const interval = setInterval(fetchActiveWorkflows, 15000); // Refresh every 15 seconds
+
+    return () => clearInterval(interval);
+  }, []);
+
+  return { workflows, loading, error };
+};
+```
+
+## Dashboard Components
+
+### System Metrics Widget
+
+```typescript
+const SystemMetricsWidget: React.FC = () => {
+  const { metrics, loading, error } = useSystemMetrics();
+
+  if (loading) return <LoadingSpinner />;
+  if (error) return <ErrorMessage message={error} />;
+  if (!metrics) return null;
+
+  return (
+    <div className="metrics-widget">
+      <div className="metric-card">
+        <h3>Workers</h3>
+        <div className="metric-value">{metrics.workers.active}/{metrics.workers.total}</div>
+        <div className="metric-label">Active/Total</div>
+      </div>
+      
+      <div className="metric-card">
+        <h3>Queue Depth</h3>
+        <div className="metric-value">{metrics.queue.depth}</div>
+        <div className="metric-label">Pending Jobs</div>
+      </div>
+      
+      <div className="metric-card">
+        <h3>Success Rate</h3>
+        <div className="metric-value">{metrics.performance.successRate.toFixed(1)}%</div>
+        <div className="metric-label">Last 24 Hours</div>
+      </div>
+    </div>
+  );
+};
+```
+
+### Active Workflows Widget
+
+```typescript
+const ActiveWorkflowsWidget: React.FC = () => {
+  const { workflows, loading, error } = useActiveWorkflows();
+
+  if (loading) return <LoadingSpinner />;
+  if (error) return <ErrorMessage message={error} />;
+
+  return (
+    <div className="active-workflows-widget">
+      <h3>Active Workflows</h3>
+      {workflows.length === 0 ? (
+        <div className="empty-state">No workflows currently running</div>
+      ) : (
+        <div className="workflow-list">
+          {workflows.map(workflow => (
+            <div key={workflow.id} className="workflow-item">
+              <div className="workflow-info">
+                <h4>{workflow.name}</h4>
+                <span className="project-name">{workflow.projectName}</span>
+              </div>
+              <div className="workflow-status">
+                <StatusBadge status={workflow.status} />
+                <div className="progress">
+                  {workflow.completedTasks}/{workflow.taskCount} tasks
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+```
+
+## Error Handling Strategy
+
+### API Error Handling
+
+```typescript
+const handleApiError = (error: any): string => {
+  if (error.response?.status === 401) {
+    // Redirect to login
+    window.location.href = '/login';
+    return 'Authentication required';
+  }
+  
+  if (error.response?.status === 403) {
+    return 'Access denied';
+  }
+  
+  if (error.response?.status >= 500) {
+    return 'Server error. Please try again later.';
+  }
+  
+  return error.message || 'An unexpected error occurred';
+};
+```
+
+### Fallback UI Components
+
+```typescript
+const ErrorMessage: React.FC<{ message: string }> = ({ message }) => (
+  <div className="error-message">
+    <Icon name="exclamation-triangle" />
+    <span>{message}</span>
+    <button onClick={() => window.location.reload()}>Retry</button>
+  </div>
+);
+
+const LoadingSpinner: React.FC = () => (
+  <div className="loading-spinner">
+    <Icon name="spinner" className="animate-spin" />
+    <span>Loading...</span>
+  </div>
+);
+```
+
+## Performance Optimization
+
+### Data Caching Strategy
+
+- **React Query**: Implement React Query for intelligent caching and background updates
+- **Stale-while-revalidate**: Show cached data immediately while fetching fresh data
+- **Error Boundaries**: Prevent component crashes from affecting the entire dashboard
+
+### Efficient API Calls
+
+- **Batch Requests**: Combine related API calls where possible
+- **Conditional Requests**: Use ETags and conditional headers to avoid unnecessary data transfer
+- **Pagination**: Implement pagination for large datasets
+
+## Testing Requirements
+
+### Unit Tests
+
+```typescript
+describe('useSystemMetrics', () => {
+  it('should fetch and return system metrics', async () => {
+    const mockMetrics = {
+      workers: { total: 10, active: 7, idle: 3 },
+      queue: { depth: 25, processingRate: 12.5 },
+      performance: { avgResponseTime: 150, successRate: 98.5, totalRuns: 1000 }
+    };
+
+    jest.spyOn(api, 'get').mockResolvedValue({ data: mockMetrics });
+
+    const { result, waitForNextUpdate } = renderHook(() => useSystemMetrics());
+
+    await waitForNextUpdate();
+
+    expect(result.current.metrics).toEqual(mockMetrics);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+});
+```
+
+### Integration Tests
+
+- Test API integration with real backend endpoints
+- Verify data transformation and error handling
+- Test auto-refresh functionality
+- Validate responsive design across devices
+
+## Implementation Timeline
+
+| Phase | Duration | Deliverables |
+|-------|----------|--------------|
+| Phase 1 | 1 week | API integration hooks and data models |
+| Phase 2 | 1 week | Dashboard widget updates with real data |
+| Phase 3 | 3 days | Error handling and loading states |
+| Phase 4 | 2 days | Testing and performance optimization |
+
+<Note>
+This specification focuses on replacing mock data with real API integration. The existing UI design and user experience will be preserved while enhancing data accuracy and real-time capabilities.
+</Note>

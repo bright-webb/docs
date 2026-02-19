@@ -1,0 +1,311 @@
+---
+title: "Task Types Overview"
+description: "Pre-built operations for business logic"
+icon: "puzzle-piece"
+---
+
+## What Are Task Types?
+
+Task types are the building blocks of your business logic. Instead of writing code for common operations like sending emails, calling APIs, or querying databases, you use pre-built tasks that OpsNode executes for you.
+
+## Task Categories
+
+### Communication & Integration
+
+Execute external operations and third-party integrations:
+
+<CardGroup cols={2}>
+  <Card title="HTTP" icon="globe" href="/tasks/http">
+    Call REST APIs with retries and auth
+  </Card>
+  <Card title="WebSocket" icon="tower-broadcast" href="/tasks/websocket">
+    Real-time bidirectional communication
+  </Card>
+  <Card title="Email" icon="envelope" href="/tasks/email">
+    SMTP email sending with templates
+  </Card>
+  <Card title="Notification" icon="bell" href="/tasks/notification">
+    Push notifications, SMS, Slack messages
+  </Card>
+  <Card title="Webhook" icon="webhook" href="/tasks/webhook">
+    Send data to external webhooks
+  </Card>
+  <Card title="GraphQL" icon="diagram-project" href="/tasks/graphql">
+    Execute GraphQL queries and mutations
+  </Card>
+</CardGroup>
+
+### Data Operations
+
+Work with databases and data storage:
+
+<CardGroup cols={2}>
+  <Card title="Database" icon="database" href="/tasks/database">
+    MySQL/PostgreSQL queries (SELECT, INSERT, UPDATE, DELETE)
+  </Card>
+  <Card title="Storage" icon="cloud" href="/tasks/storage">
+    AWS S3 and Google Cloud Storage file operations
+  </Card>
+  <Card title="Cache" icon="database" href="/tasks/cache">
+    Redis caching (set, get, delete, TTL)
+  </Card>
+  <Card title="Queue" icon="list" href="/tasks/queue">
+    Message queue operations (enqueue, dequeue, peek)
+  </Card>
+  <Card title="Transform" icon="wand-magic-sparkles" href="/tasks/transform">
+    Data mapping, filtering, and transformation
+  </Card>
+  <Card title="Validate" icon="check-circle" href="/tasks/validate">
+    Input validation and sanitization
+  </Card>
+</CardGroup>
+
+### Control Flow
+
+Control business logic execution:
+
+<CardGroup cols={2}>
+  <Card title="Condition" icon="code-branch" href="/tasks/condition">
+    If/else branching based on expressions
+  </Card>
+  <Card title="Loop" icon="repeat" href="/tasks/loop">
+    Iterate over arrays and collections
+  </Card>
+  <Card title="Parallel" icon="arrows-split-up-and-left" href="/tasks/parallel">
+    Execute multiple tasks concurrently
+  </Card>
+  <Card title="Wait" icon="clock" href="/tasks/wait">
+    Delay execution or schedule for specific times
+  </Card>
+  <Card title="Workflow" icon="diagram-project" href="/tasks/workflow">
+    Call other workflows as sub-routines
+  </Card>
+  <Card title="Event" icon="bolt" href="/tasks/event">
+    Emit and wait for custom events
+  </Card>
+</CardGroup>
+
+### Security & Auth
+
+Handle authentication and data security:
+
+<CardGroup cols={2}>
+  <Card title="Encryption" icon="lock" href="/tasks/crypto">
+    Hash, encrypt, and decrypt sensitive data
+  </Card>
+  <Card title="JWT" icon="key" href="/tasks/jwt">
+    Generate and validate JSON Web Tokens
+  </Card>
+  <Card title="OAuth" icon="shield" href="/tasks/oauth">
+    Handle OAuth authentication flows
+  </Card>
+  <Card title="Rate Limit" icon="gauge" href="/tasks/ratelimit">
+    Implement rate limiting logic
+  </Card>
+</CardGroup>
+
+### Business Operations
+
+Common business functionality:
+
+<CardGroup cols={2}>
+  <Card title="Payment" icon="credit-card" href="/tasks/payment">
+    Process payments via Stripe, PayPal, etc.
+  </Card>
+  <Card title="PDF" icon="file-pdf" href="/tasks/pdf">
+    Generate invoices, reports, documents
+  </Card>
+  <Card title="Image" icon="image" href="/tasks/image">
+    Resize, crop, compress images
+  </Card>
+  <Card title="Spreadsheet" icon="table" href="/tasks/spreadsheet">
+    Read/write Excel and CSV files
+  </Card>
+  <Card title="Analytics" icon="chart-line" href="/tasks/analytics">
+    Track events and user behavior
+  </Card>
+  <Card title="AI/ML" icon="brain" href="/tasks/ai">
+    OpenAI completions, embeddings, predictions
+  </Card>
+</CardGroup>
+
+### System Operations
+
+System-level tasks:
+
+<CardGroup cols={2}>
+  <Card title="Log" icon="file-lines" href="/tasks/log">
+    Structured logging with levels
+  </Card>
+  <Card title="Response" icon="paper-plane" href="/tasks/response">
+    Format output and broadcast real-time updates
+  </Card>
+  <Card title="Script" icon="code" href="/tasks/script">
+    Execute custom code in sandboxed environment
+  </Card>
+  <Card title="Batch" icon="layer-group" href="/tasks/batch">
+    Batch process large datasets
+  </Card>
+</CardGroup>
+
+## How Tasks Work Together
+
+Tasks chain together to form complete business logic:
+
+```yaml Example: Order Processing
+name: order-processing
+type: flow
+version: "1.0"
+
+tasks:
+  # 1. Validate inventory
+  - name: check_inventory
+    kind: db_select
+    params:
+      table: products
+      where: "id = {{ input.product_id }}"
+
+  # 2. Branch on availability
+  - name: validate_stock
+    kind: condition
+    params:
+      if: "{{ tasks.check_inventory.output.rows.0.stock > 0 }}"
+      then: [charge_payment]
+      else: [notify_out_of_stock]
+
+  # 3. Charge payment
+  - name: charge_payment
+    kind: payment
+    params:
+      provider: stripe
+      amount: "{{ input.amount }}"
+      customer: "{{ input.customer_id }}"
+
+  # 4. Update database
+  - name: create_order
+    kind: db_insert
+    params:
+      table: orders
+      fields:
+        customer_id: "{{ input.customer_id }}"
+        product_id: "{{ input.product_id }}"
+        amount: "{{ input.amount }}"
+        status: paid
+
+  # 5. Send confirmation email
+  - name: send_confirmation
+    kind: email
+    params:
+      to: "{{ input.customer_email }}"
+      subject: "Order Confirmed"
+      template: order_confirmation
+
+  # 6. Broadcast real-time update
+  - name: notify_user
+    kind: response
+    params:
+      broadcast:
+        channel: "user_{{ input.customer_id }}"
+        event: order.complete
+        data:
+          order_id: "{{ tasks.create_order.output.last_insert_id }}"
+```
+
+## Task Inputs & Outputs
+
+Every task receives inputs and produces outputs:
+
+```yaml
+- name: fetch_user
+  kind: db_select
+  params:
+    table: users
+    where: "id = {{ input.user_id }}" # Input from workflow trigger
+
+- name: send_email
+  kind: email
+  params:
+    # Use output from previous task
+    to: "{{ tasks.fetch_user.output.rows.0.email }}"
+    subject: "Hello {{ tasks.fetch_user.output.rows.0.name }}"
+```
+
+### Variable Sources
+
+Access data from multiple sources:
+
+- `{{ input.field }}` - Data passed when triggering the workflow
+- `{{ tasks.task_name.output }}` - Output from previous tasks
+- `{{ secrets.KEY }}` - Secure secrets from vault
+- `{{ env.VARIABLE }}` - Environment variables
+- `{{ api.timestamp }}` - Built-in API functions
+
+## Error Handling
+
+Tasks support automatic retries and error handling:
+
+```yaml
+- name: call_unreliable_api
+  kind: http
+  params:
+    url: "https://sometimes-fails.api/endpoint"
+    max_retries: 3 # Retry up to 3 times
+    retry_delay: 5s # Wait 5s between retries
+    on_error: # Execute on failure
+      - name: log_error
+        kind: log
+        params:
+          level: error
+          message: "API call failed after retries"
+
+      - name: notify_ops
+        kind: notification
+        params:
+          channel: slack
+          message: "API integration failing"
+```
+
+## Task Configuration
+
+Some tasks require configuration references:
+
+```yaml
+# Workflow references a config
+- name: send_email
+  kind: email
+  config_ref: smtp_config # References separate config
+  params:
+    to: "user@example.com"
+    subject: "Hello"
+```
+
+```yaml smtp_config (separate file)
+host: smtp.gmail.com
+port: 587
+username: noreply@company.com
+password: "{{ secrets.SMTP_PASSWORD }}"
+use_tls: true
+```
+
+This keeps credentials separate from business logic.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="HTTP Task" icon="globe" href="/tasks/http">
+    Most common task - call any REST API
+  </Card>
+  <Card title="Database Task" icon="database" href="/tasks/database">
+    Query and modify your databases
+  </Card>
+  <Card
+    title="Response & Broadcast"
+    icon="tower-broadcast"
+    href="/tasks/response"
+  >
+    Build real-time reactive systems
+  </Card>
+  <Card title="Development Guide" icon="book" href="/development">
+    Learn how to structure business logic
+  </Card>
+</CardGroup>

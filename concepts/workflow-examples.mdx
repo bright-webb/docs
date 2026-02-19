@@ -1,0 +1,782 @@
+---
+title: "Workflow Examples"
+description: "Real-world workflow examples and patterns"
+icon: "diagram-project"
+---
+
+# Workflow Examples
+
+This guide showcases real-world workflow examples based on the OpsNode codebase, demonstrating different patterns and use cases.
+
+## Basic Workflow Patterns
+
+### Simple API Endpoint
+
+```yaml
+name: "user-profile-api"
+version: "1.0"
+description: "Get user profile with caching"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/users/profile
+
+tasks:
+  - name: "get_user"
+    kind: "db_select"
+    config_ref: "mysql-config"
+    params:
+      table: "users"
+      columns: ["id", "name", "email", "created_at"]
+      where:
+        id: "{{input.user_id}}"
+    
+  - name: "return_profile"
+    kind: "response"
+    params:
+      data:
+        user: "{{tasks.get_user.output.rows.0}}"
+        success: true
+```
+
+### Scheduled Data Processing
+
+```yaml
+name: "daily-report-generation"
+version: "1.0"
+description: "Generate and email daily reports"
+type: "flow"
+
+triggers:
+  - type: cron
+    schedule: "0 8 * * *"  # Every day at 8 AM
+
+tasks:
+  - name: "fetch_daily_stats"
+    kind: "db_query"
+    config_ref: "analytics-db"
+    params:
+      query: |
+        SELECT 
+          COUNT(*) as total_orders,
+          SUM(total) as revenue,
+          AVG(total) as avg_order_value
+        FROM orders 
+        WHERE DATE(created_at) = CURDATE() - INTERVAL 1 DAY
+  
+  - name: "send_report_email"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: ["management@company.com", "analytics@company.com"]
+      subject: "Daily Report - {{date_format(date_sub(now(), '1 day'), 'Y-m-d')}}"
+      path: "https://templates.company.com/daily-report.html"
+      total_orders: "{{tasks.fetch_daily_stats.output.rows.0.total_orders}}"
+      revenue: "{{tasks.fetch_daily_stats.output.rows.0.revenue}}"
+      avg_order_value: "{{tasks.fetch_daily_stats.output.rows.0.avg_order_value}}"
+      report_date: "{{date_format(date_sub(now(), '1 day'), 'F j, Y')}}"
+```
+
+## E-commerce Workflows
+
+### Order Processing Pipeline
+
+```yaml
+name: "order-processing-pipeline"
+version: "1.0"
+description: "Complete order processing with inventory and payment"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/orders/process
+
+tasks:
+  # 1. Validate order data
+  - name: "validate_order"
+    kind: "condition"
+    params:
+      if: "{{input.items | length > 0}} && {{input.customer_id}} && {{input.payment_method}}"
+    on_success: "check_inventory"
+    on_failure: "return_validation_error"
+
+  # 2. Check inventory for all items
+  - name: "check_inventory"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{input.items}}"
+      task:
+        name: "check_item_stock"
+        kind: "db_select"
+        config_ref: "mysql-config"
+        params:
+          table: "products"
+          columns: ["id", "name", "stock_quantity", "price"]
+          where:
+            id: "{{item.product_id}}"
+    condition: "{{output | all('stock_quantity >= item.quantity')}}"
+    on_success: "calculate_totals"
+    on_failure: "return_stock_error"
+
+  # 3. Calculate order totals
+  - name: "calculate_totals"
+    kind: "transform"
+    params:
+      type: "map"
+      mapping:
+        subtotal: "{{input.items | sum('price * quantity')}}"
+        tax_rate: 0.08
+        tax_amount: "{{subtotal * tax_rate}}"
+        shipping_cost: "{{input.shipping_cost || 0}}"
+        total: "{{subtotal + tax_amount + shipping_cost}}"
+
+  # 4. Process payment
+  - name: "process_payment"
+    kind: "http"
+    params:
+      url: "https://api.stripe.com/v1/payment_intents"
+      method: "POST"
+      headers:
+        Authorization: "Bearer {{secrets.STRIPE_SECRET_KEY}}"
+        Content-Type: "application/x-www-form-urlencoded"
+      body:
+        amount: "{{tasks.calculate_totals.output.total * 100}}"
+        currency: "usd"
+        customer: "{{input.customer_id}}"
+        payment_method: "{{input.payment_method}}"
+        confirm: true
+    on_success: "create_order"
+    on_failure: "return_payment_error"
+
+  # 5. Create order record
+  - name: "create_order"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "orders"
+      data:
+        customer_id: "{{input.customer_id}}"
+        subtotal: "{{tasks.calculate_totals.output.subtotal}}"
+        tax_amount: "{{tasks.calculate_totals.output.tax_amount}}"
+        shipping_cost: "{{tasks.calculate_totals.output.shipping_cost}}"
+        total: "{{tasks.calculate_totals.output.total}}"
+        status: "confirmed"
+        payment_intent_id: "{{tasks.process_payment.output.body.id}}"
+        created_at: "{{now()}}"
+    broadcast:
+      channel: "customer.{{input.customer_id}}"
+      event: "order.created"
+      data:
+        order_id: "{{output.last_insert_id}}"
+        total: "{{tasks.calculate_totals.output.total}}"
+        status: "confirmed"
+
+  # 6. Create order items
+  - name: "create_order_items"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{input.items}}"
+      task:
+        name: "insert_order_item"
+        kind: "db_insert"
+        config_ref: "mysql-config"
+        params:
+          table: "order_items"
+          data:
+            order_id: "{{tasks.create_order.output.last_insert_id}}"
+            product_id: "{{item.product_id}}"
+            quantity: "{{item.quantity}}"
+            price: "{{item.price}}"
+
+  # 7. Update inventory
+  - name: "update_inventory"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{input.items}}"
+      task:
+        name: "decrement_stock"
+        kind: "db_update"
+        config_ref: "mysql-config"
+        params:
+          table: "products"
+          data:
+            stock_quantity: "stock_quantity - {{item.quantity}}"
+            updated_at: "{{now()}}"
+          where:
+            id: "{{item.product_id}}"
+
+  # 8. Send confirmation email
+  - name: "send_confirmation_email"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: "{{input.customer_email}}"
+      subject: "Order Confirmation #{{tasks.create_order.output.last_insert_id}}"
+      path: "https://templates.company.com/order-confirmation.html"
+      customer_name: "{{input.customer_name}}"
+      order_id: "{{tasks.create_order.output.last_insert_id}}"
+      items: "{{input.items}}"
+      subtotal: "{{tasks.calculate_totals.output.subtotal}}"
+      tax_amount: "{{tasks.calculate_totals.output.tax_amount}}"
+      total: "{{tasks.calculate_totals.output.total}}"
+      estimated_delivery: "{{date_add(now(), '3 days')}}"
+
+  # 9. Return success response
+  - name: "return_success"
+    kind: "response"
+    params:
+      data:
+        success: true
+        order_id: "{{tasks.create_order.output.last_insert_id}}"
+        total: "{{tasks.calculate_totals.output.total}}"
+        status: "confirmed"
+        payment_intent_id: "{{tasks.process_payment.output.body.id}}"
+
+  # Error handlers
+  - name: "return_validation_error"
+    kind: "response"
+    params:
+      data:
+        error: "Validation failed"
+        message: "Order must contain items, customer ID, and payment method"
+
+  - name: "return_stock_error"
+    kind: "response"
+    params:
+      data:
+        error: "Insufficient inventory"
+        message: "One or more items are out of stock"
+
+  - name: "return_payment_error"
+    kind: "response"
+    params:
+      data:
+        error: "Payment failed"
+        message: "{{tasks.process_payment.output.body.error.message}}"
+```
+
+### Abandoned Cart Recovery
+
+```yaml
+name: "abandoned-cart-recovery"
+version: "1.0"
+description: "Send recovery emails for abandoned carts"
+type: "flow"
+
+triggers:
+  - type: cron
+    schedule: "0 */2 * * *"  # Every 2 hours
+
+tasks:
+  # 1. Find abandoned carts (no activity for 2+ hours)
+  - name: "find_abandoned_carts"
+    kind: "db_query"
+    config_ref: "mysql-config"
+    params:
+      query: |
+        SELECT 
+          c.id as cart_id,
+          c.customer_id,
+          u.name as customer_name,
+          u.email as customer_email,
+          c.updated_at,
+          COUNT(ci.id) as item_count,
+          SUM(ci.quantity * p.price) as cart_value
+        FROM carts c
+        JOIN users u ON c.customer_id = u.id
+        JOIN cart_items ci ON c.id = ci.cart_id
+        JOIN products p ON ci.product_id = p.id
+        WHERE c.status = 'active'
+          AND c.updated_at < NOW() - INTERVAL 2 HOUR
+          AND c.updated_at > NOW() - INTERVAL 24 HOUR
+          AND NOT EXISTS (
+            SELECT 1 FROM abandoned_cart_emails ace 
+            WHERE ace.cart_id = c.id 
+            AND ace.sent_at > NOW() - INTERVAL 24 HOUR
+          )
+        GROUP BY c.id
+        HAVING cart_value > 50
+        LIMIT 100
+
+  # 2. Send recovery emails
+  - name: "send_recovery_emails"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{tasks.find_abandoned_carts.output.rows}}"
+      concurrency: 5
+      task:
+        name: "send_individual_recovery_email"
+        kind: "email"
+        config_ref: "smtp-config"
+        params:
+          to: "{{item.customer_email}}"
+          subject: "Don't forget your items, {{item.customer_name}}!"
+          path: "https://templates.company.com/abandoned-cart.html"
+          customer_name: "{{item.customer_name}}"
+          cart_value: "{{item.cart_value}}"
+          item_count: "{{item.item_count}}"
+          cart_link: "https://shop.company.com/cart"
+          discount_code: "COMEBACK10"
+
+  # 3. Log sent emails
+  - name: "log_sent_emails"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{tasks.find_abandoned_carts.output.rows}}"
+      task:
+        name: "log_email_sent"
+        kind: "db_insert"
+        config_ref: "mysql-config"
+        params:
+          table: "abandoned_cart_emails"
+          data:
+            cart_id: "{{item.cart_id}}"
+            customer_id: "{{item.customer_id}}"
+            email_type: "recovery"
+            sent_at: "{{now()}}"
+```
+
+## User Management Workflows
+
+### User Registration with Verification
+
+```yaml
+name: "user-registration-with-verification"
+version: "1.0"
+description: "Complete user registration flow with email verification"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/auth/register
+
+tasks:
+  # 1. Validate registration data
+  - name: "validate_registration"
+    kind: "condition"
+    params:
+      if: "{{input.email | contains('@')}} && {{input.password | length >= 8}} && {{input.name | length > 0}}"
+    on_success: "check_existing_user"
+    on_failure: "return_validation_error"
+
+  # 2. Check if user already exists
+  - name: "check_existing_user"
+    kind: "db_select"
+    config_ref: "mysql-config"
+    params:
+      table: "users"
+      columns: ["id", "email"]
+      where:
+        email: "{{input.email}}"
+    condition: "{{output.rows | length == 0}}"
+    on_success: "hash_password"
+    on_failure: "return_user_exists_error"
+
+  # 3. Hash password
+  - name: "hash_password"
+    kind: "crypto"
+    params:
+      operation: "hash"
+      algorithm: "bcrypt"
+      data: "{{input.password}}"
+
+  # 4. Generate verification token
+  - name: "generate_verification_token"
+    kind: "crypto"
+    params:
+      operation: "random"
+      length: 32
+      encoding: "hex"
+
+  # 5. Create user account
+  - name: "create_user"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "users"
+      data:
+        name: "{{input.name}}"
+        email: "{{input.email}}"
+        password_hash: "{{tasks.hash_password.output.hash}}"
+        status: "pending_verification"
+        verification_token: "{{tasks.generate_verification_token.output.value}}"
+        created_at: "{{now()}}"
+    broadcast:
+      channel: "admin.notifications"
+      event: "user.registered"
+      data:
+        user_id: "{{output.last_insert_id}}"
+        email: "{{input.email}}"
+        name: "{{input.name}}"
+
+  # 6. Send verification email
+  - name: "send_verification_email"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: "{{input.email}}"
+      subject: "Verify your email address"
+      path: "https://templates.company.com/email-verification.html"
+      name: "{{input.name}}"
+      verification_link: "https://app.company.com/verify?token={{tasks.generate_verification_token.output.value}}&user={{tasks.create_user.output.last_insert_id}}"
+      company_name: "Company Name"
+
+  # 7. Cache verification data
+  - name: "cache_verification_data"
+    kind: "cache"
+    params:
+      operation: "set"
+      key: "verification:{{tasks.generate_verification_token.output.value}}"
+      value:
+        user_id: "{{tasks.create_user.output.last_insert_id}}"
+        email: "{{input.email}}"
+        expires_at: "{{date_add(now(), '24 hours')}}"
+      ttl: 86400  # 24 hours
+
+  # 8. Return success response
+  - name: "return_success"
+    kind: "response"
+    params:
+      data:
+        success: true
+        user_id: "{{tasks.create_user.output.last_insert_id}}"
+        message: "Registration successful. Please check your email to verify your account."
+        verification_required: true
+
+  # Error handlers
+  - name: "return_validation_error"
+    kind: "response"
+    params:
+      data:
+        error: "Validation failed"
+        message: "Please provide a valid email, password (8+ characters), and name"
+
+  - name: "return_user_exists_error"
+    kind: "response"
+    params:
+      data:
+        error: "User already exists"
+        message: "An account with this email address already exists"
+```
+
+### Password Reset Flow
+
+```yaml
+name: "password-reset-flow"
+version: "1.0"
+description: "Secure password reset with email verification"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/auth/reset-password
+
+tasks:
+  # 1. Validate email
+  - name: "validate_email"
+    kind: "condition"
+    params:
+      if: "{{input.email | contains('@')}}"
+    on_success: "find_user"
+    on_failure: "return_validation_error"
+
+  # 2. Find user by email
+  - name: "find_user"
+    kind: "db_select"
+    config_ref: "mysql-config"
+    params:
+      table: "users"
+      columns: ["id", "name", "email", "status"]
+      where:
+        email: "{{input.email}}"
+        status: "active"
+    condition: "{{output.rows | length > 0}}"
+    on_success: "generate_reset_token"
+    on_failure: "return_user_not_found"
+
+  # 3. Generate secure reset token
+  - name: "generate_reset_token"
+    kind: "crypto"
+    params:
+      operation: "random"
+      length: 32
+      encoding: "hex"
+
+  # 4. Store reset token
+  - name: "store_reset_token"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "password_reset_tokens"
+      data:
+        user_id: "{{tasks.find_user.output.rows.0.id}}"
+        token: "{{tasks.generate_reset_token.output.value}}"
+        expires_at: "{{date_add(now(), '1 hour')}}"
+        created_at: "{{now()}}"
+
+  # 5. Send reset email
+  - name: "send_reset_email"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: "{{input.email}}"
+      subject: "Reset your password"
+      path: "https://templates.company.com/password-reset.html"
+      name: "{{tasks.find_user.output.rows.0.name}}"
+      reset_link: "https://app.company.com/reset-password?token={{tasks.generate_reset_token.output.value}}"
+      expires_at: "{{date_add(now(), '1 hour')}}"
+
+  # 6. Log security event
+  - name: "log_reset_request"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "security_logs"
+      data:
+        user_id: "{{tasks.find_user.output.rows.0.id}}"
+        event_type: "password_reset_requested"
+        ip_address: "{{input.ip_address}}"
+        user_agent: "{{input.user_agent}}"
+        created_at: "{{now()}}"
+
+  # 7. Return success (don't reveal if user exists)
+  - name: "return_success"
+    kind: "response"
+    params:
+      data:
+        success: true
+        message: "If an account with that email exists, you will receive a password reset link."
+
+  # Error handlers (return same message for security)
+  - name: "return_validation_error"
+    kind: "response"
+    params:
+      data:
+        success: true
+        message: "If an account with that email exists, you will receive a password reset link."
+
+  - name: "return_user_not_found"
+    kind: "response"
+    params:
+      data:
+        success: true
+        message: "If an account with that email exists, you will receive a password reset link."
+```
+
+## Integration Workflows
+
+### CRM Synchronization
+
+```yaml
+name: "crm-sync-workflow"
+version: "1.0"
+description: "Sync user data with external CRM system"
+type: "flow"
+
+triggers:
+  - type: cron
+    schedule: "0 */6 * * *"  # Every 6 hours
+
+tasks:
+  # 1. Get users updated since last sync
+  - name: "get_updated_users"
+    kind: "db_query"
+    config_ref: "mysql-config"
+    params:
+      query: |
+        SELECT id, name, email, phone, company, status, updated_at
+        FROM users 
+        WHERE updated_at > (
+          SELECT COALESCE(MAX(last_sync_at), '1970-01-01') 
+          FROM sync_status 
+          WHERE sync_type = 'crm_users'
+        )
+        ORDER BY updated_at ASC
+        LIMIT 1000
+
+  # 2. Process users in batches
+  - name: "sync_users_to_crm"
+    kind: "loop"
+    params:
+      type: "foreach"
+      items: "{{tasks.get_updated_users.output.rows}}"
+      concurrency: 10
+      task:
+        name: "sync_individual_user"
+        kind: "http"
+        params:
+          url: "https://api.crm.com/v1/contacts"
+          method: "POST"
+          headers:
+            Authorization: "Bearer {{secrets.CRM_API_TOKEN}}"
+            Content-Type: "application/json"
+          body:
+            external_id: "{{item.id}}"
+            name: "{{item.name}}"
+            email: "{{item.email}}"
+            phone: "{{item.phone}}"
+            company: "{{item.company}}"
+            status: "{{item.status}}"
+            last_updated: "{{item.updated_at}}"
+          max_retries: 3
+          retry_delay: "5s"
+
+  # 3. Update sync status
+  - name: "update_sync_status"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "sync_status"
+      data:
+        sync_type: "crm_users"
+        last_sync_at: "{{now()}}"
+        records_processed: "{{tasks.get_updated_users.output.rows | length}}"
+        status: "completed"
+      on_conflict: "update"
+
+  # 4. Send summary email if errors occurred
+  - name: "check_for_errors"
+    kind: "condition"
+    params:
+      if: "{{tasks.sync_users_to_crm.output.errors | length > 0}}"
+    on_success: "send_error_summary"
+
+  - name: "send_error_summary"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: ["admin@company.com", "tech@company.com"]
+      subject: "CRM Sync Errors - {{now() | date_format('Y-m-d H:i')}}"
+      path: "https://templates.company.com/sync-errors.html"
+      sync_type: "CRM Users"
+      total_records: "{{tasks.get_updated_users.output.rows | length}}"
+      error_count: "{{tasks.sync_users_to_crm.output.errors | length}}"
+      errors: "{{tasks.sync_users_to_crm.output.errors}}"
+```
+
+## Broadcasting Examples
+
+### Live Order Tracking
+
+```yaml
+name: "live-order-tracking"
+version: "1.0"
+description: "Real-time order status updates with broadcasting"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/orders/update-status
+
+tasks:
+  # 1. Validate order update
+  - name: "validate_update"
+    kind: "condition"
+    params:
+      if: "{{input.order_id}} && {{input.status}} && {{input.updated_by}}"
+    on_success: "get_order_details"
+    on_failure: "return_validation_error"
+
+  # 2. Get current order details
+  - name: "get_order_details"
+    kind: "db_select"
+    config_ref: "mysql-config"
+    params:
+      table: "orders"
+      columns: ["id", "customer_id", "status", "total", "created_at"]
+      where:
+        id: "{{input.order_id}}"
+    condition: "{{output.rows | length > 0}}"
+    on_success: "update_order_status"
+    on_failure: "return_order_not_found"
+
+  # 3. Update order status
+  - name: "update_order_status"
+    kind: "db_update"
+    config_ref: "mysql-config"
+    params:
+      table: "orders"
+      data:
+        status: "{{input.status}}"
+        updated_at: "{{now()}}"
+        updated_by: "{{input.updated_by}}"
+      where:
+        id: "{{input.order_id}}"
+    broadcast:
+      channel: "customer.{{tasks.get_order_details.output.rows.0.customer_id}}"
+      event: "order.status_updated"
+      data:
+        order_id: "{{input.order_id}}"
+        status: "{{input.status}}"
+        updated_at: "{{now()}}"
+        message: "{{input.status_message || 'Order status updated'}}"
+
+  # 4. Log status change
+  - name: "log_status_change"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "order_status_history"
+      data:
+        order_id: "{{input.order_id}}"
+        old_status: "{{tasks.get_order_details.output.rows.0.status}}"
+        new_status: "{{input.status}}"
+        changed_by: "{{input.updated_by}}"
+        notes: "{{input.notes}}"
+        created_at: "{{now()}}"
+
+  # 5. Send notification for important status changes
+  - name: "check_notification_required"
+    kind: "condition"
+    params:
+      if: "{{input.status}} in ['shipped', 'delivered', 'cancelled']"
+    on_success: "send_status_notification"
+
+  - name: "send_status_notification"
+    kind: "email"
+    config_ref: "smtp-config"
+    params:
+      to: "{{tasks.get_order_details.output.rows.0.customer_email}}"
+      subject: "Order #{{input.order_id}} - {{input.status | title}}"
+      path: "https://templates.company.com/order-status-{{input.status}}.html"
+      order_id: "{{input.order_id}}"
+      status: "{{input.status}}"
+      status_message: "{{input.status_message}}"
+      tracking_number: "{{input.tracking_number}}"
+
+  # 6. Return success response
+  - name: "return_success"
+    kind: "response"
+    params:
+      data:
+        success: true
+        order_id: "{{input.order_id}}"
+        old_status: "{{tasks.get_order_details.output.rows.0.status}}"
+        new_status: "{{input.status}}"
+        updated_at: "{{now()}}"
+
+  # Error handlers
+  - name: "return_validation_error"
+    kind: "response"
+    params:
+      data:
+        error: "Validation failed"
+        message: "Order ID, status, and updated_by are required"
+
+  - name: "return_order_not_found"
+    kind: "response"
+    params:
+      data:
+        error: "Order not found"
+        message: "No order found with ID {{input.order_id}}"
+```
+
+---
+
+*These workflow examples demonstrate real-world patterns and best practices for building robust, scalable business processes with OpsNode.*

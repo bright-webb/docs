@@ -1,0 +1,133 @@
+---
+title: "YAML Workflow Structure"
+description: "Reference guide for OpsNode YAML workflow syntax"
+icon: "code"
+---
+
+# YAML Workflow Structure
+
+OpsNode workflows are defined in YAML. This guide covers the core structure and syntax.
+
+## Core Workflow Types
+
+| Type       | Purpose           | Use Case                                      |
+| :--------- | :---------------- | :-------------------------------------------- |
+| `workflow` | Standard Workflow | Multi-step business logic, API endpoints      |
+| `config`   | Configuration     | Database connections, SMTP settings, API keys |
+| `db_query` | Single Query      | Read-only data endpoints (e.g., reporting)    |
+
+## Basic Structure
+
+### 1. Standard Workflow (`type: workflow`)
+
+Used for most business logic involving multiple tasks.
+
+```yaml
+name: "user-onboarding"
+version: "1.0"
+description: "Onboard a new user"
+type: "workflow"
+
+triggers:
+  - type: webhook
+    path: /api/users/onboard
+
+tasks:
+  - name: "create_user"
+    kind: "db_insert"
+    config_ref: "mysql-config"
+    params:
+      table: "users"
+      data: { email: "{{input.email}}" }
+```
+
+### 2. Configuration (`type: config`)
+
+Defines reusable connection settings.
+
+```yaml
+name: "mysql-config"
+version: "1.0"
+type: "config"
+
+definition:
+  service: "mysql"
+  host: "localhost"
+  database: "app_db"
+  username: "{{secrets.DB_USER}}"
+```
+
+### 3. Single Query (`type: db_query`)
+
+Optimized for read-only data fetching.
+
+```yaml
+name: "daily-revenue"
+version: "1.0"
+type: "db_query"
+config_ref: "mysql-config"
+
+query: "SELECT SUM(total) FROM orders WHERE date = CURDATE()"
+```
+
+## Task Structure
+
+Tasks in a `workflow` are defined in the `tasks` list.
+
+```yaml
+- name: "unique_task_name" # Required: Unique identifier
+  kind: "task_kind" # Required: Executor type (http, db_query, email, etc.)
+  order: 1 # Optional: Execution order
+
+  # Configuration matches the 'kind'
+  params:
+    key: "value"
+
+  # Logic & Flow Control
+  config_ref: "config_name" # Optional: Reference to a config workflow
+  condition: "{{expr}}" # Optional: Execute only if true
+  on_success: "next_task_name" # Optional: Jump to task on success
+  on_failure: "error_handler" # Optional: Jump to task on failure
+
+  # Real-time Events
+  broadcast:
+    channel: "user.{{id}}"
+    event: "status.update"
+    data: { status: "done" }
+```
+
+### Common Task Kinds
+
+| Kind        | Description                                         |
+| :---------- | :-------------------------------------------------- |
+| `http`      | Make HTTP requests                                  |
+| `db_*`      | Database operations (`db_query`, `db_insert`, etc.) |
+| `email`     | Send emails                                         |
+| `condition` | Branching logic                                     |
+| `transform` | Data manipulation                                   |
+| `wait`      | Delay execution                                     |
+
+## Variable Substitution
+
+Use `{{ }}` to access dynamic data.
+
+| Syntax                  | Source                        |
+| :---------------------- | :---------------------------- |
+| `{{input.field}}`       | Workflow input data           |
+| `{{tasks.name.output}}` | Output from a previous task   |
+| `{{secrets.NAME}}`      | Encrypted environment secrets |
+| `{{now()}}`             | Current timestamp function    |
+| `{{uuid()}}`            | Generate UUID function        |
+
+**Example:**
+
+```yaml
+message: "Hello {{input.name}}, your ID is {{tasks.create_user.output.id}}"
+```
+
+## Best Practices
+
+- **Version Control:** Always use `version: "1.0"` for compatibility.
+- **Secrets:** Never hardcode credentials; use `{{secrets.VAR}}`.
+- **Naming:** Use snake_case for task names (e.g., `process_payment`).
+- **Configs:** Reuse `config_ref` instead of repeating connection details.

@@ -1,97 +1,107 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: Welcome to OpsNode
+description: 'Centralized platform for managing and executing business logic independently from your application code'
 ---
 
-## Setting up
+<img
+  className="block dark:hidden"
+  src="/images/hero-light.png"
+  alt="OpsNode Platform"
+/>
+<img
+  className="hidden dark:block"
+  src="/images/hero-dark.png"
+  alt="OpsNode Platform"
+/>
 
-Get your documentation site up and running in minutes.
+## What is OpsNode?
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
+OpsNode is a centralized platform that manages and executes your application's business logic independently from the main application code. It handles workflows, tasks, scheduling, and automation so your backend doesn't need to deal with heavy processing, cron jobs, or scaling issues.
 
-## Make it yours
+By separating business logic from application code, OpsNode makes business rules reusable, maintainable, and easier to integrate across different services or backends. Essentially, it turns messy backend operations into a clean, scalable, and centralized system for running business logic.
 
-Design a docs site that looks great and empowers your users.
+## Key Benefits
 
-<Columns cols={2}>
+<CardGroup cols={2}>
   <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
+    title="Workflow Automation"
+    icon="workflow"
+    href="/workflows/overview"
   >
-    Edit your docs locally and preview them in real time.
-  </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
-  </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+    Define complex business logic as YAML workflows with conditional execution, error handling, and parallel processing
   </Card>
   <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
+    title="Scalable Execution"
+    icon="server"
+    href="/system/worker-management"
   >
-    Auto-generate API documentation from OpenAPI specifications.
-  </Card>
-</Columns>
-
-## Create beautiful pages
-
-Everything you need to create world-class documentation.
-
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+    Built-in worker pools, job queuing, and memory management for high-performance execution
   </Card>
   <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
+    title="Easy Integration"
+    icon="plug"
+    href="/integration/sdk-overview"
   >
-    Add sample code to demonstrate how to use your product.
+    Simple SDKs and REST APIs to trigger workflows from any application or service
   </Card>
   <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
+    title="Real-time Monitoring"
+    icon="chart-line"
+    href="/dashboard/monitoring"
   >
-    Display images and other media.
+    Web dashboard and CLI tools for monitoring executions, managing resources, and debugging issues
+  </Card>
+</CardGroup>
+
+## Quick Start
+
+Get up and running with OpsNode in minutes:
+
+<CardGroup cols={2}>
+  <Card
+    title="Installation"
+    icon="download"
+    href="/installation"
+  >
+    Install the OpsNode CLI and set up your first project
   </Card>
   <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
+    title="Create Your First Workflow"
+    icon="file-code"
+    href="/quickstart"
   >
-    Write once and reuse across your docs.
+    Build and execute your first workflow in under 5 minutes
   </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Use Cases
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<AccordionGroup>
+  <Accordion title="Social Media Processing">
+    Handle complex workflows like post upload → content processing → moderation → notification → feed updates with automatic scaling and error recovery.
+  </Accordion>
+  
+  <Accordion title="E-commerce Operations">
+    Manage order processing, inventory updates, payment processing, and customer notifications as coordinated workflows.
+  </Accordion>
+  
+  <Accordion title="Data Pipeline Automation">
+    Process large datasets through multiple transformation stages with parallel execution and automatic retry logic.
+  </Accordion>
+  
+  <Accordion title="Background Job Processing">
+    Replace traditional cron jobs and background workers with declarative workflows that are easier to maintain and monitor.
+  </Accordion>
+</AccordionGroup>
+
+## Community & Support
+
+<CardGroup cols={2}>
+  <Card
+    title="Community Discord"
+    icon="discord"
+    href="https://discord.gg/6tGHTp8J"
+  >
+    Join our community for support, discussions, and updates
+  </Card>
+</CardGroup>

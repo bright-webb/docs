@@ -1,94 +1,588 @@
 ---
-title: 'Development'
-description: 'Preview changes locally to update your docs'
+title: "Development Guide"
+description: "Best practices for separating business logic with OpsNode"
 ---
 
-<Info>
-  **Prerequisites**:
-  - Node.js version 19 or higher
-  - A docs repository with a `docs.json` file
-</Info>
+## Philosophy
 
-Follow these steps to install and run Mintlify on your operating system.
+OpsNode is built on one core principle: **Backend systems should separate what the system decides (business logic) from how the system communicates (application services).**
 
-<Steps>
-<Step title="Install the Mintlify CLI">
+This separation creates:
+
+- **Cleaner codebases** that are easier to maintain
+- **Reusable business logic** across web, mobile, admin dashboards
+- **Faster iteration** - change business rules without redeploying application code
+- **Better collaboration** - team members can understand workflow logic in YAML
+
+## Architecture Patterns
+
+### The Clean Application Layer
+
+Your application should be thin - handling only:
+
+1. **HTTP Request Handling** - Routing, parsing, validation
+2. **Authentication** - User identity verification
+3. **Authorization** - Permission checks
+4. **Database CRUD** - Core data persistence
+5. **Response Formatting** - JSON/HTML output
+6. **OpsNode Triggers** - Calling business logic
+
+**What should NOT be in your app:**
+
+- ❌ External API calls
+- ❌ Email sending
+- ❌ Complex calculations
+- ❌ Multi-step processes
+- ❌ Scheduled/delayed tasks
+- ❌ Background jobs
+
+### The Business Logic Layer (OpsNode)
+
+All complex operations live in OpsNode:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Your Application                         │
+│                                                             │
+│  app.post('/orders', (req, res) => {                        │
+│    const order = await Order.create(req.body);              │
+│    await opsnode.runWorkflow('process-order', { order_id }); │
+│    res.json({ order, channel: `order_${order.id}` });       │
+│  });                                                        │
+│                                                             │
+└────────────────────┬────────────────────────────────────────┘
+                     │
+                     │ Trigger business logic
+                     │
+┌────────────────────▼────────────────────────────────────────┐
+│                  OpsNode Business Logic                     │
+│                                                             │
+│  process-order.yaml:                                        │
+│    - Validate inventory                                    │
+│    - Charge payment (Stripe API)                           │
+│    - Create shipment (Shipping API)                        │
+│    - Send confirmation email                               │
+│    - Update analytics                                      │
+│    - Broadcast real-time updates                           │
+│    - Schedule follow-up in 3 days                          │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+## Design Patterns
+
+### 1. Synchronous Core, Async Logic
+
+```php Laravel Example
+public function createOrder(Request $request)
+{
+    DB::transaction(function() use ($request, &$order) {
+        // Synchronous: Core data persistence
+        $order = Order::create([
+            'user_id' => auth()->id(),
+            'items' => $request->items,
+            'total' => $request->total
+        ]);
+
+        // Update inventory synchronously
+        foreach ($order->items as $item) {
+            Product::find($item['id'])->decrement('stock', $item['qty']);
+        }
+    });
+
+    // Async: Business logic via OpsNode
+    $client = new \Opsnode\OpsnodePhpSdk\Client(env('OPSNODE_API_KEY'));
+    $client->workflows->run('process-order', [
+        'order_id' => $order->id,
+        'user_email' => auth()->user()->email
+    ]);
+
+    return response()->json([
+        'order' => $order,
+        'channel' => "order_{$order->id}" 
+    ]);
+}
+```
+
+### 2. Real-time Progress Updates
+
+```typescript Frontend Integration
+import { Opsnode } from "@opsnode/sdk";
+
+async function placeOrder(orderData) {
+  const client = new Opsnode({ apiKey: "your-api-key" });
+
+  // 1. Create order in your backend
+  const response = await fetch("/api/orders", {
+    method: "POST",
+    body: JSON.stringify(orderData),
+  });
+  const { order, channel } = await response.json();
+
+  // 2. Subscribe to real-time updates
+  client.subscribe(channel, (data) => {
+    // data contains the event information
+    console.log("Event:", data);
+  });
+
+  // Or listen to all events globally
+  client.on("event", (event) => {
+    console.log("Global event:", event);
+  });
+
+  return order;
+}
+```
+
+### 3. Reusable Logic Across Services
+
+Business logic defined once, used everywhere:
+
+```yaml send-notification.yaml
+name: send-notification
+type: workflow
+version: "1.0"
+description: Reusable notification logic
+
+tasks:
+  - name: check_preferences
+    kind: db_select
+    config_ref: main_db
+    params:
+      table: user_preferences
+      where: "user_id = {{ input.user_id }}"
+
+  - name: send_email
+    kind: condition
+    params:
+      if: "{{ tasks.check_preferences.output.rows.0.email_enabled == true }}"
+      then:
+        - name: email_task
+          kind: email
+          params:
+            to: "{{ input.email }}"
+            subject: "{{ input.subject }}"
+            body: "{{ input.body }}"
+            path: "https://yourapp.com/emailtemplates/notification.html"
+
+  - name: send_push
+    kind: condition
+    params:
+      if: "{{ tasks.check_preferences.output.rows.0.push_enabled == true }}"
+      then:
+        - name: push_task
+          kind: http
+          params:
+            url: "https://push-service.api/send"
+            body:
+              user_id: "{{ input.user_id }}"
+              message: "{{ input.body }}"
+```
+
+Used from anywhere:
+
+<CodeGroup>
+
+```php PHP
+use Opsnode\OpsnodePhpSdk\Client;
+
+$client = new Client("your-api-key");
+
+// Run the workflow
+$result = $client->workflows->run('send-notification', [
+    'user_id' => $user->id,
+    'email' => $user->email,
+    'subject' => 'Order Confirmed',
+    'body' => '...'
+]);
+```
+
+```javascript JavaScript
+import { Opsnode } from "@opsnode/sdk";
+
+const client = new Opsnode({ apiKey: "your-api-key" });
+
+// Run the workflow
+const result = await client.runWorkflow("send-notification", {
+  user_id: user.id,
+  email: user.email,
+  subject: "Order Confirmed",
+  body: "...",
+});
+```
+
+```python Python
+from opsnode import Opsnode
+
+client = Opsnode(api_key='your-api-key')
+
+# Run the workflow
+result = client.workflows.run('send-notification', {
+    'user_id': user.id,
+    'email': user.email,
+    'subject': 'Order Confirmed',
+    'body': '...'
+})
+```
+
+```go Go
+import "github.com/opsnode/opsnode-sdk-go"
+
+client := opsnode.NewClientForDevelopment("your-api-key")
+
+// Run the workflow
+result, err := client.RunWorkflow("send-notification", map[string]interface{}{
+    "user_id": user.ID,
+    "email": user.Email,
+    "subject": "Order Confirmed",
+    "body": "...",
+})
+```
+
+</CodeGroup>
+
+### 4. Error Handling Strategy
+
+Let OpsNode handle retries and errors:
+
+```yaml order-processing.yaml
+name: order-processing
+type: workflow
+version: "1.0"
+
+tasks:
+  - name: charge_payment
+    kind: http
+    params:
+      url: "https://api.stripe.com/charges"
+      method: POST
+      headers:
+        Authorization: "Bearer {{ secrets.STRIPE_KEY }}"
+      body:
+        amount: "{{ input.amount }}"
+      max_retries: 3 # Auto-retry on failure
+      retry_delay: 5s # Wait between retries
+
+  - name: handle_payment_failure
+    kind: condition
+    params:
+      if: "{{ tasks.charge_payment.success == false }}"
+      then:
+        - name: notify_admin
+          kind: email
+          params:
+            to: "admin@company.com"
+            subject: "Payment Failed - Order {{ input.order_id }}"
+
+        - name: notify_customer
+          kind: email
+          params:
+            to: "{{ input.customer_email }}"
+            subject: "Payment Issue"
+            template: payment_failed
+```
+
+## Best Practices
+
+### DO: Keep App Code Minimal
+
+```php Good
+public function createUser(Request $request)
+{
+    $user = User::create($request->validated());
+
+    $client = new \Opsnode\OpsnodePhpSdk\Client(env('OPSNODE_API_KEY'));
+    $client->workflows->run('user-onboarding', [
+        'user_id' => $user->id,
+        'email' => $user->email
+    ]);
+
+    return response()->json($user);
+}
+```
+
+```php Bad
+public function createUser(Request $request)
+{
+    $user = User::create($request->validated());
+
+    // Don't do complex logic in your app!
+    Mail::to($user->email)->send(new WelcomeEmail($user));
+    Http::post('https://crm.api/contacts', [...]);
+    Http::post('https://billing.api/customers', [...]);
+    Cache::put("user_onboarding_{$user->id}", 'pending', 3600);
+
+    dispatch(new SendFollowUpEmail($user))->delay(now()->addDays(1));
+
+    return response()->json($user);
+}
+```
+
+### DO: Use Descriptive Task Names
+
+```yaml Good
+tasks:
+  - name: validate_inventory_availability
+    kind: db_select
+
+  - name: calculate_shipping_cost
+    kind: http
+
+  - name: apply_promotional_discount
+    kind: condition
+```
+
+```yaml Bad
+tasks:
+  - name: task1
+    kind: db_select
+
+  - name: do_thing
+    kind: http
+
+  - name: check
+    kind: condition
+```
+
+### DO: Leverage Real-time Updates
+
+```yaml Good
+tasks:
+  - name: start_processing
+    kind: response
+    params:
+      data:
+        step: started
+      broadcast:
+        channel: "order_{{ input.order_id }}"
+        event: processing.started
+
+  - name: charge_payment
+    kind: http
+    # ... payment logic
+
+  - name: payment_complete
+    kind: response
+    params:
+      broadcast:
+        channel: "order_{{ input.order_id }}"
+        event: payment.complete
+```
+
+### DO: Understand Synchronous vs Async Execution
+
+When calling `runWorkflow()`, you can choose between synchronous and asynchronous execution:
+
+```javascript Good - Synchronous (waits for result)
+import { Opsnode } from "@opsnode/sdk";
+const client = new Opsnode({ apiKey: "your-api-key" });
+
+// Waits for workflow to complete and receives the response
+const result = await client.runWorkflow("process-order", {
+  order_id: order.id,
+});
+
+// result contains the workflow output
+console.log(result.data); // Output from workflow tasks
+```
+
+```javascript Also Good - Async via CLI
+# Run asynchronously (returns immediately with run_id)
+opsnode workflow run process-order --async
+```
+
+## Workflow Management
+
+### Validate Workflows Before Registration
+
+Always validate your workflow YAML files before registering:
 
 ```bash
-npm i -g mint
+# Validate workflow syntax and structure (using the Opsnode CLI Software)
+opsnode validate workflows/user-onboarding.yaml
+
 ```
-</Step>
 
-<Step title="Preview locally">
+Validation checks:
 
-Navigate to your docs directory where your `docs.json` file is located, and run the following command:
+- ✓ YAML syntax is correct
+- ✓ Required fields present (`name`, `version`, `type`)
+- ✓ Task `kind` fields are valid
+- ✓ No security issues (e.g., SQL injection risks)
+
+### Register and Update Workflows via CLI
+
+Workflows are registered to the OpsNode engine using the CLI:
 
 ```bash
-mint dev
+# Register or update a workflow
+opsnode workflow register workflows/user-onboarding.yaml
+
+# List all registered workflows
+opsnode workflow list
+
+# View a specific workflow
+opsnode workflow view user-onboarding
+
+# Execute a workflow from CLI
+opsnode workflow run user-onboarding
+
+# Run with async flag 
+opsnode workflow run user-onboarding --async
 ```
 
-A local preview of your documentation will be available at `http://localhost:3000`.
+### Application Code vs Workflow Updates
 
-</Step>
-</Steps>
+Your application deployment frequency drops dramatically because:
 
-## Custom ports
+- **Application code** (routes, models, controllers) changes rarely
+- **Business logic** (workflows) can be updated independently via `opsnode workflow register`
+- No application restart required when updating workflows
+- Changes take effect immediately for new workflow executions
 
-By default, Mintlify uses port 3000. You can customize the port Mintlify runs on by using the `--port` flag. For example, to run Mintlify on port 3333, use this command:
+## Testing Strategies
+
+### Unit Test Your App (Minimal)
+
+```php PHPUnit
+public function test_create_user_triggers_onboarding()
+{
+    // Mock the OpsNode client
+    $mockClient = Mockery::mock(\Opsnode\OpsnodePhpSdk\Client::class);
+    $mockWorkflows = Mockery::mock('workflows');
+
+    $mockClient->shouldReceive('workflows')
+        ->andReturn($mockWorkflows);
+
+    $mockWorkflows->shouldReceive('run')
+        ->once()
+        ->with('user-onboarding', Mockery::on(function($args) {
+            return $args['email'] === 'test@example.com';
+        }));
+
+    $this->app->instance(\Opsnode\OpsnodePhpSdk\Client::class, $mockClient);
+
+    $response = $this->postJson('/api/users', [
+        'email' => 'test@example.com',
+        'name' => 'Test User'
+    ]);
+
+    $response->assertStatus(201);
+}
+```
+
+### Test Business Logic in OpsNode Dashboard
+
+1. **Dry Run** - Test with sample data in the UI
+2. **Logs** - View execution traces for each task
+3. **Retry** - Re-run failed executions
+4. **Monitor** - Track success rates and performance
+
+## Workflow Management
+
+### Register and Update Workflows via CLI
+
+Workflows are registered to the OpsNode engine using the CLI:
 
 ```bash
-mint dev --port 3333
+# Register or update a workflow
+opsnode workflow register workflows/user-onboarding.yaml
+
+# List all registered workflows
+opsnode workflow list
+
+# View a specific workflow
+opsnode workflow view user-onboarding
+
+# Execute a workflow from CLI (for testing)
+opsnode workflow run user-onboarding
 ```
 
-If you attempt to run Mintlify on a port that's already in use, it will use the next available port:
+### Application Code vs Workflow Updates
 
-```md
-Port 3000 is already in use. Trying 3001 instead.
+Your application deployment frequency drops dramatically because:
+
+- **Application code** (routes, models, controllers) changes rarely
+- **Business logic** (workflows) can be updated independently via `opsnode workflow register`
+- No application restart required when updating workflows
+
+## Migration Strategy
+
+### Gradual Migration from Existing Code
+
+1. **Identify business logic** in your codebase
+2. **Extract one flow** at a time (e.g., user onboarding)
+3. **Create OpsNode workflow** for that flow
+4. **Replace app code** with OpsNode trigger
+5. **Test** and monitor
+6. **Repeat** for next business process
+
+Example migration:
+
+```php Before
+public function createOrder(Request $request)
+{
+    $order = Order::create($request->all());
+
+    $this->chargePayment($order);
+    $this->sendConfirmationEmail($order);
+    $this->updateInventory($order);
+    $this->notifyWarehouse($order);
+    $this->trackAnalytics($order);
+
+    return response()->json($order);
+}
 ```
 
-## Mintlify versions
+```php After (Step 1: Extract payment)
+public function createOrder(Request $request)
+{
+    $order = Order::create($request->all());
 
-Please note that each CLI release is associated with a specific version of Mintlify. If your local preview does not align with the production version, please update the CLI:
+    $client = new \Opsnode\OpsnodePhpSdk\Client(env('OPSNODE_API_KEY'));
+    $client->workflows->run('charge-payment', ['order_id' => $order->id]);
 
-```bash
-npm mint update
+    $this->sendConfirmationEmail($order);
+    $this->updateInventory($order);
+    $this->notifyWarehouse($order);
+    $this->trackAnalytics($order);
+
+    return response()->json($order);
+}
 ```
 
-## Validating links
+```php After (Step 2: Complete extraction)
+public function createOrder(Request $request)
+{
+    $order = Order::create($request->all());
 
-The CLI can assist with validating links in your documentation. To identify any broken links, use the following command:
+    $client = new \Opsnode\OpsnodePhpSdk\Client(env('OPSNODE_API_KEY'));
+    $client->workflows->run('process-order', ['order_id' => $order->id]);
 
-```bash
-mint broken-links
+    return response()->json([
+        'order' => $order,
+        'channel' => "order_{$order->id}"
+    ]);
+}
 ```
 
-## Deployment
+## Next Steps
 
-If the deployment is successful, you should see the following:
-
-<Frame>
-  <img src="/images/checks-passed.png" alt="Screenshot of a deployment confirmation message that says All checks have passed." style={{ borderRadius: '0.5rem' }} />
-</Frame>
-
-## Code formatting
-
-We suggest using extensions on your IDE to recognize and format MDX. If you're a VSCode user, consider the [MDX VSCode extension](https://marketplace.visualstudio.com/items?itemName=unifiedjs.vscode-mdx) for syntax highlighting, and [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode) for code formatting.
-
-## Troubleshooting
-
-<AccordionGroup>
-  <Accordion title='Error: Could not load the "sharp" module using the darwin-arm64 runtime'>
-
-    This may be due to an outdated version of node. Try the following:
-    1. Remove the currently-installed version of the CLI: `npm remove -g mint`
-    2. Upgrade to Node v19 or higher.
-    3. Reinstall the CLI: `npm i -g mint`
-  </Accordion>
-
-  <Accordion title="Issue: Encountering an unknown error">
-  
-    Solution: Go to the root of your device and delete the `~/.mintlify` folder. Then run `mint dev` again.
-  </Accordion>
-</AccordionGroup>
-
-Curious about what changed in the latest CLI version? Check out the [CLI changelog](https://www.npmjs.com/package/mintlify?activeTab=versions).
+<CardGroup cols={2}>
+  <Card title="Task Reference" icon="book" href="/tasks/overview">
+    Learn all available task types
+  </Card>
+  <Card
+    title="Real-time Systems"
+    icon="tower-broadcast"
+    href="/concepts/realtime"
+  >
+    Build reactive backends
+  </Card>
+  <Card title="SDK Integration" icon="code" href="/sdk/overview">
+    Integrate with your stack
+  </Card>
+  <Card title="Examples" icon="lightbulb" href="/examples">
+    See real-world patterns
+  </Card>
+</CardGroup>

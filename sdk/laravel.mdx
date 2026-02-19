@@ -1,0 +1,427 @@
+---
+title: "Laravel SDK"
+description: "Native Laravel integration for OpsNode"
+icon: "laravel"
+---
+
+## Installation
+
+```bash
+composer require opsnode/opsnode-laravel
+```
+
+<Note>Supports Laravel 8, 9, 10, and 11</Note>
+
+## Configuration
+
+### 1. Publish Config
+
+```bash
+php artisan vendor:publish --tag="opsnode-config"
+```
+
+### 2. Environment Variables
+
+Add to your `.env`:
+
+```bash
+OPSNODE_API_KEY=your_api_key_here
+OPSNODE_EVENT_BRIDGE=true
+OPSNODE_EVENT_CHANNELS=default,notifications
+```
+
+<Check>
+  The service provider and facade are auto-discovered. No manual registration
+  needed!
+</Check>
+
+## Using the Facade
+
+### Basic Usage
+
+```php
+use OpsNode;
+
+// Run a workflow
+$result = OpsNode::workflows()->run('user-onboarding', [
+    'email' => $request->email,
+    'name' => $request->name
+]);
+
+// Database query
+$users = OpsNode::db()
+    ->table('users')
+    ->where('status', 'active')
+    ->get();
+
+// Transform data
+$formatted = OpsNode::transform($rawData, [
+    'username' => 'user.profile.name',
+    'email' => 'contact.email'
+]);
+```
+
+### In Controllers
+
+```php
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use OpsNode;
+
+class WorkflowController extends Controller
+{
+    public function process(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email',
+            'data' => 'required|array'
+        ]);
+
+        try {
+            $result = OpsNode::workflows()->run('process-data', $validated);
+
+            return response()->json([
+                'success' => true,
+                'data' => $result['data']
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+}
+```
+
+## Artisan Commands
+
+<Tabs>
+  <Tab title="Run Workflow">
+    Execute workflows from the command line:
+    
+    ```bash
+    php artisan opsnode:run user-onboarding --data='{"email":"user@example.com"}'
+    ```
+    
+    With async execution:
+    ```bash
+    php artisan opsnode:run heavy-processing --async --data='{"file":"large.csv"}'
+    ```
+  </Tab>
+
+  <Tab title="List Workflows">
+    View all available workflows:
+    
+    ```bash
+    php artisan opsnode:list
+    ```
+    
+    Output:
+    ```
+    ┌────┬─────────────────────┬──────────────────┬─────────┐
+    │ ID │ Name                │ Slug             │ Status  │
+    ├────┼─────────────────────┼──────────────────┼─────────┤
+    │ 1  │ User Onboarding     │ user-onboarding  │ Enabled │
+    │ 2  │ Daily Report        │ daily-report     │ Enabled │
+    │ 3  │ Data Sync           │ data-sync        │ Disabled│
+    └────┴─────────────────────┴──────────────────┴─────────┘
+    ```
+  </Tab>
+</Tabs>
+
+## Event Bridge
+
+The Laravel SDK automatically bridges OpsNode WebSocket events into Laravel's event system.
+
+### Listening to Events
+
+```php
+// app/Providers/EventServiceProvider.php
+
+protected $listen = [
+    \Opsnode\OpsnodeLaravel\Events\OpsNodeEventReceived::class => [
+        \App\Listeners\HandleWorkflowCompletion::class,
+    ],
+];
+```
+
+### Event Listener
+
+```php
+namespace App\Listeners;
+
+use Opsnode\OpsnodeLaravel\Events\OpsNodeEventReceived;
+use Illuminate\Contracts\Queue\ShouldQueue;
+
+class HandleWorkflowCompletion implements ShouldQueue
+{
+    public function handle(OpsNodeEventReceived $event)
+    {
+        // Access event data
+        $channel = $event->channel;      // e.g., "user_123"
+        $eventName = $event->event;      // e.g., "workflow.completed"
+        $data = $event->data;            // Event payload
+        $timestamp = $event->timestamp;
+
+        if ($eventName === 'workflow.completed') {
+            // Handle completion
+            \Log::info("Workflow completed", [
+                'workflow' => $data['workflow_id'],
+                'duration' => $data['duration']
+            ]);
+
+            // Trigger other actions
+            \Notification::send(
+                User::find($data['user_id']),
+                new WorkflowCompleted($data)
+            );
+        }
+    }
+}
+```
+
+### Event Types
+
+Common OpsNode events:
+
+- `workflow.started` - Workflow execution began
+- `workflow.completed` - Workflow finished successfully
+- `workflow.failed` - Workflow encountered an error
+- `workflow.progress` - Progress update (if workflow emits)
+- `task.completed` - Individual task finished
+
+## Jobs & Queues
+
+### Dispatch Workflows from Jobs
+
+```php
+namespace App\Jobs;
+
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use OpsNode;
+
+class ProcessUserData implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable;
+
+    public function __construct(
+        public array $userData
+    ) {}
+
+    public function handle()
+    {
+        $result = OpsNode::workflows()->run('data-processing', [
+            'user' => $this->userData,
+            'options' => ['async' => false]
+        ]);
+
+        if (!$result['success']) {
+            $this->fail($result['error']);
+        }
+    }
+}
+```
+
+### Schedule Workflows
+
+```php
+// app/Console/Kernel.php
+
+protected function schedule(Schedule $schedule)
+{
+    $schedule->call(function () {
+        OpsNode::workflows()->run('daily-cleanup');
+    })->daily();
+
+    $schedule->call(function () {
+        OpsNode::workflows()->runAsync('weekly-report');
+    })->weekly();
+}
+```
+
+## Testing
+
+### Mocking OpsNode
+
+```php
+use OpsNode;
+use Tests\TestCase;
+
+class WorkflowTest extends TestCase
+{
+    public function test_user_onboarding()
+    {
+        // Mock the facade
+        OpsNode::shouldReceive('workflows->run')
+            ->once()
+            ->with('user-onboarding', [
+                'email' => 'test@example.com'
+            ])
+            ->andReturn([
+                'success' => true,
+                'data' => ['user_id' => 123]
+            ]);
+
+        $response = $this->postJson('/api/register', [
+            'email' => 'test@example.com',
+            'name' => 'Test User'
+        ]);
+
+        $response->assertStatus(200);
+    }
+}
+```
+
+## Advanced Usage
+
+### Service Injection
+
+```php
+namespace App\Services;
+
+use Opsnode\OpsnodePhpSdk\Client;
+
+class AutomationService
+{
+    public function __construct(
+        private Client $opsnode
+    ) {}
+
+    public function processOrder($order)
+    {
+        return $this->opsnode->workflows()->run('order-processing', [
+            'order_id' => $order->id,
+            'items' => $order->items
+        ]);
+    }
+}
+```
+
+### Custom Configuration
+
+```php
+// config/opsnode.php
+
+return [
+    'api_key' => env('OPSNODE_API_KEY')
+
+    'event_bridge' => [
+        'enabled' => env('OPSNODE_EVENT_BRIDGE', true),
+        'channels' => explode(',', env('OPSNODE_EVENT_CHANNELS', 'default')),
+    ],
+
+    'timeout' => env('OPSNODE_TIMEOUT', 60),
+];
+```
+
+## Complete Example
+
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use OpsNode;
+use App\Models\User;
+use App\Notifications\WelcomeNotification;
+
+class UserController extends Controller
+{
+    public function register(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string',
+            'email' => 'required|email|unique:users',
+            'password' => 'required|min:8'
+        ]);
+
+        // 1. Create user in database
+        $user = User::create([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => bcrypt($validated['password']),
+        ]);
+
+        // 2. Trigger onboarding workflow
+        $result = OpsNode::workflows()->runAsync('user-onboarding', [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'name' => $user->name
+        ]);
+
+        // 3. Send immediate notification
+        $user->notify(new WelcomeNotification());
+
+        return response()->json([
+            'success' => true,
+            'user' => $user,
+            'workflow_run_id' => $result['run_id']
+        ], 201);
+    }
+}
+```
+
+## Comparison with PHP SDK
+
+| Feature               | PHP SDK    | Laravel SDK      |
+| --------------------- | ---------- | ---------------- |
+| **Installation**      | Standalone | Laravel Package  |
+| **Configuration**     | Manual     | `.env` + Config  |
+| **Facades**           | ❌         | ✅ `OpsNode::`   |
+| **Artisan Commands**  | ❌         | ✅               |
+| **Event Bridge**      | ❌         | ✅               |
+| **Service Container** | ❌         | ✅ Auto-injected |
+| **Auto-discovery**    | ❌         | ✅               |
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Facade not found">
+    Clear Laravel's config cache:
+    ```bash
+    php artisan config:clear
+    php artisan cache:clear
+    ```
+  </Accordion>
+  
+  <Accordion title="Events not firing">
+    Check your configuration:
+    - Ensure `OPSNODE_EVENT_BRIDGE=true` in `.env`
+    - Verify channels are correctly specified
+    - Check that the event listener is registered
+  </Accordion>
+  
+  <Accordion title="Connection timeout">
+    Increase timeout in `config/opsnode.php`:
+    ```php
+    'timeout' => 120, // 2 minutes
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Guide" icon="code" href="/development">
+    Build complex workflows
+  </Card>
+  <Card title="Task Reference" icon="book" href="/tasks/overview">
+    Explore workflow tasks
+  </Card>
+  <Card title="PHP SDK" icon="php" href="/sdk/php">
+    Standalone PHP SDK
+  </Card>
+  <Card
+    title="API Reference"
+    icon="file-code"
+    href="/api-reference/introduction"
+  >
+    REST API docs
+  </Card>
+</CardGroup>

@@ -1,88 +1,93 @@
 {
-  "$schema": "https://mintlify.com/docs.json",
+  "$schema": "https://mintlify.com/schema.json",
   "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "OpsNode Documentation",
   "colors": {
     "primary": "#16A34A",
     "light": "#07C983",
     "dark": "#15803D"
   },
   "favicon": "/favicon.svg",
-  "navigation": {
-    "tabs": [
-      {
-        "tab": "Guides",
-        "groups": [
-          {
-            "group": "Getting started",
-            "pages": [
-              "index",
-              "quickstart",
-              "development"
-            ]
-          },
-          {
-            "group": "Customization",
-            "pages": [
-              "essentials/settings",
-              "essentials/navigation"
-            ]
-          },
-          {
-            "group": "Writing content",
-            "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
-            ]
-          },
-          {
-            "group": "AI tools",
-            "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "API reference",
-        "groups": [
-          {
-            "group": "API documentation",
-            "pages": [
-              "api-reference/introduction"
-            ]
-          },
-          {
-            "group": "Endpoint examples",
-            "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
-            ]
-          }
-        ]
-      }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
+  "navigation": [
+    {
+      "group": "Getting Started",
+      "pages": [
+        "index",
+        "quickstart",
+        "development"
+      ]
+    },
+    {
+      "group": "Core Concepts",
+      "pages": [
+        "concepts/workflows",
+        "concepts/architecture",
+        "concepts/yaml-structure",
+        "concepts/variables",
+        "concepts/realtime",
+        "concepts/workflow-examples"
+      ]
+    },
+    {
+      "group": "Task Types",
+      "pages": [
+        "tasks/overview",
+        "tasks/database",
+        "tasks/http",
+        "tasks/email",
+        "tasks/websocket",
+        "tasks/condition",
+        "tasks/loop",
+        "tasks/parallel",
+        "tasks/wait",
+        "tasks/response",
+        "tasks/workflow",
+        "tasks/notification",
+        "tasks/storage",
+        "tasks/crypto",
+        "tasks/scheduling",
+        "tasks/runtime",
+        "tasks/examples"
+      ]
+    },
+    {
+      "group": "SDK Integration",
+      "pages": [
+        "sdk/overview",
+        "sdk/typescript",
+        "sdk/python",
+        "sdk/go",
+        "sdk/php",
+        "sdk/laravel"
+      ]
+    },
+    {
+      "group": "Advanced",
+      "pages": [
+        "advanced/secrets",
+        "advanced/webhooks"
+      ]
+    },
+    {
+      "group": "API Reference",
+      "pages": [
+        "api-reference/introduction",
+        "api-reference/endpoint/get",
+        "api-reference/endpoint/create",
+        "api-reference/endpoint/delete",
+        "api-reference/endpoint/webhook"
+      ]
+    },
+    {
+      "group": "Specifications",
+      "pages": [
+        "specs/overview",
+        "specs/system-management-dashboard",
+        "specs/dashboard-real-data-integration",
+        "specs/pay-as-you-go-billing"
       ]
     }
-  },
+  ],
   "logo": {
     "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"
@@ -90,14 +95,14 @@
   "navbar": {
     "links": [
       {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
+        "label": "GitHub",
+        "href": "https://github.com/opsnode/opsnode"
       }
     ],
     "primary": {
       "type": "button",
       "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
+      "href": "https://app.opsnode.io"
     }
   },
   "contextual": {
@@ -114,9 +119,8 @@
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
+      "github": "https://github.com/opsnode/opsnode",
+      "x": "https://x.com/opsnode"
     }
   }
 }

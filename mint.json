@@ -1,0 +1,146 @@
+{
+  "$schema": "https://mintlify.com/schema.json",
+  "name": "OpsNode",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "favicon": "/logo/dark.svg",
+  "colors": {
+    "primary": "#05DF72",
+    "light": "#60A5FA",
+    "dark": "#05DF72",
+    "anchors": {
+      "from": "#3B82F6",
+      "to": "#1E40AF"
+    }
+  },
+  "topbarLinks": [
+    {
+      "name": "Support",
+      "url": "mailto:support@opsnode.io"
+    }
+  ],
+  "topbarCtaButton": {
+    "name": "Dashboard",
+    "url": "https://app.opsnode.io"
+  },
+  "tabs": [
+    {
+      "name": "SDK Reference",
+      "url": "sdk"
+    },
+    {
+      "name": "API Reference",
+      "url": "api-reference"
+    }
+  ],
+  "anchors": [
+    {
+      "name": "GitHub",
+      "icon": "github",
+      "url": "https://github.com/opsnode/opsnode-engine"
+    },
+    {
+      "name": "Community",
+      "icon": "discord",
+      "url": "https://discord.gg/6tGHTp8J"
+    }
+  ],
+  "navigation": [
+    {
+      "group": "Getting Started",
+      "pages": [
+        "introduction",
+        "quickstart",
+        "development"
+      ]
+    },
+    {
+      "group": "Core Concepts",
+      "pages": [
+        "concepts/workflows",
+        "concepts/yaml-structure",
+        "concepts/workflow-examples",
+        "concepts/variables",
+        "concepts/realtime"
+      ]
+    },
+    {
+      "group": "Task Reference",
+      "pages": [
+        "tasks/overview",
+        "tasks/examples",
+        {
+          "group": "Communication",
+          "pages": [
+            "tasks/http",
+            "tasks/email",
+            "tasks/websocket",
+            "tasks/notification"
+          ]
+        },
+        {
+          "group": "Database",
+          "pages": [
+            "tasks/database"
+          ]
+        },
+        {
+          "group": "Logic & Control",
+          "pages": [
+            "tasks/condition",
+            "tasks/loop",
+            "tasks/parallel",
+            "tasks/workflow",
+            "tasks/wait"
+          ]
+        },
+        {
+          "group": "Security & Data",
+          "pages": [
+            "tasks/crypto",
+            "tasks/storage"
+          ]
+        },
+        {
+          "group": "Runtime",
+          "pages": [
+            "tasks/runtime",
+            "tasks/response",
+            "tasks/scheduling"
+          ]
+        }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "pages": [
+        "advanced/webhooks",
+        "advanced/secrets"
+      ]
+    },
+    {
+      "group": "SDK",
+      "pages": [
+        "sdk/overview",
+        "sdk/typescript",
+        "sdk/php",
+        "sdk/laravel",
+        "sdk/python",
+        "sdk/go"
+      ]
+    },
+    {
+      "group": "API Documentation",
+      "pages": [
+        "api-reference/introduction"
+      ]
+    }
+  ],
+  "footerSocials": {
+    "github": "https://github.com/opsnode",
+    "twitter": "https://twitter.com/opsnode",
+    "discord": "https://discord.gg/opsnode"
+  }
+}

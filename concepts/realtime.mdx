@@ -1,0 +1,417 @@
+---
+title: "Building Real-time Systems"
+description: "Learn how to build reactive backends with OpsNode broadcasts"
+icon: "tower-broadcast"
+---
+
+## What are Real-time Systems?
+
+Real-time systems provide instant feedback to users as backend processes execute. Instead of polling for updates, your frontend receives push notifications via WebSockets whenever workflow state changes occur.
+
+## The Broadcast Feature
+
+OpsNode's broadcast feature allows any task to push events to connected WebSocket clients. This enables:
+
+- **Live progress indicators** during long-running workflows
+- **Real-time dashboards** that update automatically
+- **Instant notifications** when workflows complete
+- **Collaborative experiences** where multiple users see the same data
+
+## How Broadcasting Works
+
+```mermaid
+sequenceDiagram
+    participant Browser as User's Browser
+    participant SDK as TypeScript SDK
+    participant API as OpsNode API
+    participant Worker as Workflow Worker
+    participant WS as WebSocket Server
+
+    Browser->>SDK: Trigger workflow
+    SDK->>WS: Subscribe to channel
+    WS-->>SDK: Connected
+    SDK->>API: POST /workflows/execute
+    API->>Worker: Queue workflow
+    par Workflow Execution
+        Worker->>Worker: Execute Task 1
+        Worker->>WS: Broadcast progress (25%)
+        WS->>SDK: Push event
+        SDK->>Browser: Update UI
+        Worker->>Worker: Execute Task 2
+        Worker->>WS: Broadcast progress (50%)
+        WS->>SDK: Push event
+        SDK->>Browser: Update UI
+        Worker->>Worker: Execute Task 3
+        Worker->>WS: Broadcast progress (75%)
+        WS->>SDK: Push event
+        SDK->>Browser: Update UI
+    end
+    Worker->>WS: Broadcast complete (100%)
+    WS->>SDK: Push event
+    SDK->>Browser: Show success
+    Worker->>API: Return final result
+    API->>SDK: HTTP response
+```
+
+## Basic Broadcast Example
+
+<CodeGroup>
+
+```yaml Workflow with Broadcast
+name: process-document
+type: flow
+version: "1.0"
+description: Real-time document processing workflow
+
+tasks:
+  - name: start_processing
+    kind: log
+    params:
+      level: info
+      message: "Starting document processing for {{input.doc_id}}"
+    broadcast:
+      channel: "document_{{input.doc_id}}"
+      event: "document.started"
+      data:
+        progress: 10
+        message: "Document processing started"
+
+  - name: simulate_upload
+    kind: wait
+    params:
+      seconds: 2
+    broadcast:
+      channel: "document_{{input.doc_id}}"
+      event: "document.uploaded"
+      data:
+        progress: 33
+        message: "Document uploaded to storage"
+
+  - name: simulate_extraction
+    kind: wait
+    params:
+      seconds: 3
+    broadcast:
+      channel: "document_{{input.doc_id}}"
+      event: "document.extracted"
+      data:
+        progress: 66
+        message: "Text extraction complete"
+
+  - name: complete_processing
+    kind: response
+    params:
+      data:
+        status: "completed"
+        doc_id: "{{input.doc_id}}"
+    broadcast:
+      channel: "document_{{input.doc_id}}"
+      event: "document.completed"
+      data:
+        progress: 100
+        message: "Document processing complete"
+```
+
+```typescript Frontend (React + TypeScript)
+import { OpsNodeClient } from '@opsnode/sdk';
+import { useState, useEffect } from 'react';
+
+function DocumentProcessor() {
+  const [progress, setProgress] = useState(0);
+  const [message, setMessage] = useState('');
+  const [status, setStatus] = useState<'idle' | 'processing' | 'complete'>('idle');
+
+  const client = new OpsNodeClient({
+    apiKey: process.env.NEXT_PUBLIC_OPSNODE_API_KEY!,
+    region: 'us-east-1'
+  });
+
+  async function uploadDocument(file: File) {
+    const docId = crypto.randomUUID();
+    setStatus('processing');
+
+    // Subscribe to real-time updates BEFORE triggering workflow
+    client.subscribe(`document_${docId}`, (event) => {
+      switch (event.event) {
+        case 'document.uploaded':
+          setProgress(event.data.progress);
+          setMessage(event.data.message);
+          break;
+        case 'document.extracted':
+          setProgress(event.data.progress);
+          setMessage(event.data.message);
+          break;
+        case 'document.completed':
+          setProgress(100);
+          setMessage('Processing complete!');
+          setStatus('complete');
+          // Cleanup subscription
+          client.unsubscribe(`document_${docId}`);
+          break;
+      }
+    });
+
+    // Upload file to your backend first
+    const formData = new FormData();
+    formData.append('file', file);
+    const uploadResponse = await fetch('/api/upload', {
+      method: 'POST',
+      body: formData
+    });
+    const { filePath } = await uploadResponse.json();
+
+    // Trigger OpsNode workflow
+    await client.workflows.run('process-document', {
+      doc_id: docId,
+      file_path: filePath
+    });
+  }
+
+  return (
+    <div>
+      <input type="file" onChange={(e) => uploadDocument(e.target.files![0])} />
+
+      {status === 'processing' && (
+        <div className="progress-bar">
+          <div className="fill" style={{ width: `${progress}%` }} />
+          <p>{message}</p>
+        </div>
+      )}
+
+      {status === 'complete' && (
+        <div className="success">✓ Document processed successfully!</div>
+      )}
+    </div>
+  );
+}
+```
+
+</CodeGroup>
+
+## Advanced Patterns
+
+### 1. Multi-user Broadcasts
+
+Broadcast to multiple channels simultaneously for collaborative features:
+
+```yaml
+- name: notify_all_team_members
+  kind: response
+  params:
+    data:
+      project_updated: true
+  broadcast:
+    channel: "project_{{input.project_id}}"
+    event: "project.updated"
+    data:
+      updated_by: "{{input.user_name}}"
+      changes: "{{tasks.get_changes.output}}"
+
+# Also notify the specific user
+- name: notify_user
+  kind: response
+  params:
+    data:
+      saved: true
+  broadcast:
+    channel: "user_{{input.user_id}}"
+    event: "save.confirmed"
+    data:
+      timestamp: "{{now()}}"
+```
+
+### 2. Conditional Broadcasting
+
+Only broadcast when certain conditions are met:
+
+```yaml
+- name: check_if_important
+  kind: log
+  params:
+    level: info
+    message: "Processing task with priority: {{input.priority}}"
+
+- name: broadcast_urgent
+  kind: response
+  params:
+    data:
+      alert: true
+  broadcast:
+    channel: "alerts"
+    event: "urgent.task"
+    data:
+      task_id: "{{input.task_id}}"
+      priority: "high"
+      assigned_to: "{{input.assignee}}"
+```
+
+### 3. Loop with Progress Updates
+
+Broadcast progress while iterating over items:
+
+```yaml
+- name: process_batch
+  kind: log
+  params:
+    level: info
+    message: "Processing batch {{input.batch_id}}"
+  broadcast:
+    channel: "batch_{{input.batch_id}}"
+    event: "batch.started"
+    data:
+      batch_id: "{{input.batch_id}}"
+      status: "processing"
+
+- name: broadcast_progress
+  kind: response
+  params:
+    data:
+      processed: true
+  broadcast:
+    channel: "batch_{{input.batch_id}}"
+    event: "batch.progress"
+    data:
+      batch_id: "{{input.batch_id}}"
+      status: "in_progress"
+      message: "Batch processing in progress"
+```
+
+## TypeScript SDK - Event Listening
+
+The TypeScript SDK is specifically designed for **receiving events and making HTTP requests**:
+
+```typescript
+import { OpsNodeClient } from "@opsnode/sdk";
+
+const client = new OpsNodeClient({
+  apiKey: process.env.OPSNODE_API_KEY,
+  region: "us-east-1",
+  autoReconnect: true, // Automatically reconnect on disconnect
+  reconnectInterval: 5000, // Wait 5s between reconnect attempts
+});
+
+// Subscribe to a channel
+const unsubscribe = client.subscribe("user_123", (event) => {
+  console.log("Event:", event.event);
+  console.log("Data:", event.data);
+  console.log("Timestamp:", event.timestamp);
+  console.log("Channel:", event.channel);
+});
+
+// Subscribe to multiple channels
+client.subscribe(["orders", "notifications"], (event) => {
+  if (event.channel === "orders") {
+    handleOrderEvent(event);
+  } else if (event.channel === "notifications") {
+    showNotification(event.data);
+  }
+});
+
+// Pattern matching for channels
+client.subscribe("user_*", (event) => {
+  // Matches user_123, user_456, etc.
+  console.log(`User event: ${event.channel}`);
+});
+
+// Trigger workflow while already subscribed
+await client.workflows.run("my-workflow", { user_id: 123 });
+
+// Later, unsubscribe
+unsubscribe();
+```
+
+### Event Filtering
+
+```typescript
+// Filter events by type
+client.subscribe("orders", (event) => {
+  if (event.event === "order.completed") {
+    // Only handle completed orders
+    updateOrderStatus(event.data.order_id, "completed");
+  }
+});
+
+// Multiple event handlers
+const handlers = {
+  "order.created": (data) => console.log("New order:", data),
+  "order.processing": (data) => updateProgress(data.progress),
+  "order.completed": (data) => showSuccess(data),
+  "order.failed": (data) => showError(data.error),
+};
+
+client.subscribe("orders", (event) => {
+  const handler = handlers[event.event];
+  if (handler) handler(event.data);
+});
+```
+
+## Real-world Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Live Dashboards" icon="chart-line">
+    Update analytics dashboards in real-time as data processing workflows
+    execute
+  </Card>
+  <Card title="Progress Trackers" icon="bars-progress">
+    Show users live progress for file uploads, data imports, or batch operations
+  </Card>
+  <Card title="Notification Systems" icon="bell">
+    Push notifications to users when workflow events occur (approvals,
+    completions, errors)
+  </Card>
+  <Card title="Collaborative Apps" icon="users">
+    Sync state across multiple users working on the same document or project
+  </Card>
+  <Card title="Real-time Forms" icon="square-check">
+    Validate form fields against APIs and show results instantly
+  </Card>
+  <Card title="IoT Monitoring" icon="sensor">
+    Stream sensor data and trigger workflows when thresholds are exceeded
+  </Card>
+</CardGroup>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Subscribe Before Executing">
+    Always establish your WebSocket subscription **before** triggering the
+    workflow. This ensures you don't miss any early events.
+  </Accordion>
+
+  <Accordion title="Use Unique Channels">
+    Channel names should be unique per resource (e.g., `user_${id}`, `order_$
+    {id}`). This prevents cross-user data leaks.
+  </Accordion>
+
+  <Accordion title="Clean Up Subscriptions">
+    Call `unsubscribe()` when users navigate away or when the resource is no
+    longer needed to free up connections.
+  </Accordion>
+
+  <Accordion title="Handle Reconnection">
+    Enable `autoReconnect` in production to handle temporary network issues
+    gracefully.
+  </Accordion>
+
+  <Accordion title="Don't Overbroadcast">
+    Only broadcast meaningful state changes. Broadcasting on every small
+    operation can overwhelm clients and increase costs.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="TypeScript SDK" icon="js" href="/sdk/typescript">
+    Complete TypeScript/Node.js SDK guide
+  </Card>
+  <Card title="Workflow Patterns" icon="diagram-project" href="/development">
+    Advanced workflow development
+  </Card>
+  <Card title="WebSocket Task" icon="plug" href="/tasks/websocket">
+    Direct WebSocket task documentation
+  </Card>
+  <Card title="Response Task" icon="message" href="/tasks/response">
+    Response task with broadcast param
+  </Card>
+</CardGroup>

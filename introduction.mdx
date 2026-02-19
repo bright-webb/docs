@@ -1,0 +1,481 @@
+---
+title: Welcome to OpsNode
+description: "Separate your business logic from application code"
+---
+
+<img
+  className="block dark:hidden"
+  src="/images/hero-light.png"
+  alt="OpsNode Platform"
+/>
+<img
+  className="hidden dark:block"
+  src="/images/hero-dark.png"
+  alt="OpsNode Platform"
+/>
+
+## What is OpsNode?
+
+**OpsNode separates business logic from your application code.** Instead of mixing business rules with your API handlers, controllers, and routes, OpsNode centralizes all business logic as an independent, executable layer that any backend can trigger via simple API calls.
+
+Your app stays clean and focused while OpsNode handles the complex orchestration of tasks like API calls, database operations, emails, delays, conditions, and real-time updates.
+
+<CardGroup cols={2}>
+  <Card title="The Problem" icon="code">
+    Business logic scattered across controllers, cron jobs, background workers,
+    and service classes
+  </Card>
+  <Card
+    title="The Solution"
+    icon="layer-group"
+    href="#the-problem-opsnode-solves"
+  >
+    One centralized platform that executes all your business rules independently
+  </Card>
+  <Card title="Pre-built Tasks" icon="puzzle-piece" href="/tasks/overview">
+    Common operations ready to use: HTTP, databases, email, encryption,
+    webhooks, and more
+  </Card>
+  <Card
+    title="Real-time Updates"
+    icon="tower-broadcast"
+    href="/concepts/realtime"
+  >
+    Built-in WebSocket broadcasting for reactive backends
+  </Card>
+</CardGroup>
+
+## The Problem OpsNode Solves
+
+### Before OpsNode: Business Logic Everywhere
+
+Your application code becomes cluttered with business rules:
+
+<CodeGroup>
+
+```php Laravel
+class UserController extends Controller
+{
+    public function store(Request $request)
+    {
+        // Validation
+        $validated = $request->validate([...]);
+
+        // Save user
+        $user = User::create($validated);
+
+        // Business logic will go in here
+
+        // Send welcome email (may need queue setup)
+        Mail::to($user->email)->send(new WelcomeEmail($user));
+
+        // Call billing service
+        Http::post('https://billing.api/customers', [
+            'user_id' => $user->id,
+            'email' => $user->email
+        ]);
+
+        // Add to CRM
+        Http::post('https://crm.api/contacts', [...]);
+
+        // Track analytics
+        Http::post('https://analytics.api/events', [...]);
+
+        // Schedule follow up email (may need cron job)
+        // Create database entry for scheduler?
+        // Use Laravel's task scheduler?
+        // Set up separate queue worker?
+        // Yada yada yada...
+
+        return response()->json($user);
+    }
+}
+```
+
+```python Flask
+@app.route('/users', methods=['POST'])
+def create_user():
+    data = request.json
+
+    # Save user
+    user = User(**data)
+    db.session.add(user)
+    db.session.commit()
+
+    # Business logic starts here...
+
+    # Send email (may need Celery)
+    send_welcome_email(user.email)
+
+    # Call external APIs
+    requests.post('https://billing.api/customers', ...)
+    requests.post('https://crm.api/contacts', ...)
+    requests.post('https://analytics.api/events', ...)
+
+    # How do we schedule follow ups?
+    # That's up to you...
+
+    return jsonify(user.to_dict())
+```
+
+```javascript Express
+app.post('/users', async (req, res) => {
+  // Save user
+  const user = await User.create(req.body);
+
+  // Business logic begins...
+
+  // Send email (may need email service setup)
+  await sendWelcomeEmail(user.email);
+
+  // Call external services
+  await axios.post('https://billing.api/customers', {...});
+  await axios.post('https://crm.api/contacts', {...});
+  await axios.post('https://analytics.api/events', {...});
+
+  // Schedule follow up?
+  // node-cron? Bull queue? Agenda?
+
+  res.json(user);
+});
+```
+
+</CodeGroup>
+
+**Problems with this approach:**
+
+- ❌ Business logic scattered across controllers/routes
+- ❌ Hard to modify rules without deploying code
+- ❌ Cannot reuse logic across different apps/services
+- ❌ Scheduling requires separate infrastructure (cron, workers)
+- ❌ No easy way to see/debug business rule execution
+- ❌ Difficult to add real-time progress updates
+- ❌ Error handling and retries are manual
+
+### After OpsNode: Clean Separation
+
+Your application code stays minimal:
+
+<CodeGroup>
+
+```php Laravel
+class UserController extends Controller
+{
+    public function store(Request $request)
+    {
+        // 1. Core functionality only
+        $validated = $request->validate([...]);
+        $user = User::create($validated);
+
+        // 2. Trigger business logic (non-blocking)
+        $response = OpsNode::run('user-onboarding', [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'name' => $user->name
+        ]);
+
+        return response()->json([
+            'user' => $user,
+            'data' => $response->data,
+        ]);
+    }
+}
+```
+
+```python Flask
+@app.route('/users', methods=['POST'])
+def create_user():
+    # 1. Core functionality
+    user = User(**request.json)
+    db.session.add(user)
+    db.session.commit()
+
+    # 2. Trigger business logic
+    res = opsnode.run('user-onboarding', {
+        'user_id': user.id,
+        'email': user.email,
+        'name': user.name
+    })
+
+    return jsonify({
+        'user': user.to_dict(),
+        'data': res
+    })
+```
+
+```javascript Express
+app.post("/users", async (req, res) => {
+  // 1. Core functionality
+  const user = await User.create(req.body);
+
+  // 2. Trigger business logic
+  const res = await opsnode.run("user-onboarding", {
+    user_id: user.id,
+    email: user.email,
+    name: user.name,
+  });
+
+  res.json({
+    user,
+    data: res,
+  });
+});
+```
+
+</CodeGroup>
+
+All business logic lives in OpsNode as executable YAML:
+
+```yaml user-onboarding.yaml
+name: user-onboarding
+version: "1.0"
+description: Handle all post-signup business logic
+type: flow
+
+tasks:
+  - name: send_welcome
+    kind: email
+    config_ref: smtp_config
+    params:
+      to: "{{ input.email }}"
+      subject: "Welcome to our platform!"
+      path: "https://your-path.com/welcome.html"
+      data:
+        name: "{{ input.name }}"
+
+  - name: create_billing
+    kind: http
+    params:
+      url: "https://billing.api/customers"
+      method: POST
+      body:
+        user_id: "{{ input.user_id }}"
+        email: "{{ input.email }}"
+
+  - name: add_to_crm
+    kind: http
+    params:
+      url: "https://crm.api/contacts"
+      method: POST
+      body:
+        email: "{{ input.email }}"
+        name: "{{ input.name }}"
+        source: signup
+
+  - name: track_signup
+    kind: http
+    params:
+      url: "https://analytics.api/events"
+      method: POST
+      body:
+        event: user_signup
+        user_id: "{{ input.user_id }}"
+
+  - name: broadcast_complete
+    kind: response
+    params:
+      data:
+        onboarding: complete
+      broadcast:
+        channel: "user_{{ input.user_id }}"
+        event: onboarding.complete
+        data:
+          message: "Welcome! Your account is ready."
+
+  - name: wait_24h
+    kind: wait
+    params:
+      duration: 24h
+
+  - name: send_day1_email
+    kind: email
+    config_ref: smtp_config
+    params:
+      to: "{{ input.email }}"
+      subject: "Getting started guide"
+      template: day1_guide
+```
+
+**Benefits:**
+
+- ✅ Clean, focused application code
+- ✅ Business logic centralized and version-controlled
+- ✅ Reusable across web, mobile, admin panels
+- ✅ Built-in scheduling, retries, error handling
+- ✅ Real-time progress updates via WebSocket
+- ✅ Visual monitoring and debugging
+- ✅ Modify rules without code deployment
+
+## How It Works
+
+```mermaid
+graph TB
+    subgraph "Your Application"
+        A[Laravel/Flask/Express] -->|Simple API Call| B[OpsNode API]
+        A -->|Subscribe| C[WebSocket]
+    end
+
+    subgraph "OpsNode Platform"
+        B --> D[Queue System]
+        D --> E[Task Executor Engine]
+        E --> F[Task Types]
+        F --> G[HTTP · DB · Email · Wait · Crypto...]
+        E --> C
+    end
+
+    subgraph "External Services"
+        G --> H[Billing APIs]
+        G --> I[Email SMTP]
+        G --> J[Databases]
+        G --> K[Storage S3/GCS]
+    end
+
+    C -->|Real-time Updates| A
+```
+
+1. **Your app** triggers business logic with one line of code
+2. **OpsNode** queues and executes the logic asynchronously or synchronously
+3. **Tasks execute** using pre-built operations
+4. **Real-time updates** stream back via WebSocket
+5. **Your app** receives completion events
+
+## Core Features
+
+### Pre-built Task Types
+
+Common business operations ready to use:
+
+<CardGroup cols={3}>
+  <Card title="HTTP Requests" icon="globe">
+    Call any REST API with retries and auth
+  </Card>
+  <Card title="Database" icon="database">
+    MySQL queries, inserts, updates, deletes
+  </Card>
+  <Card title="Email" icon="envelope">
+    SMTP with templates and attachments
+  </Card>
+  <Card title="Conditions" icon="code-branch">
+    If/else logic and branching
+  </Card>
+  <Card title="Loops" icon="repeat">
+    Iterate over data collections
+  </Card>
+  <Card title="Parallel" icon="code-fork">
+    Execute tasks concurrently
+  </Card>
+  <Card title="Wait/Schedule" icon="clock">
+    Delays and cron scheduling
+  </Card>
+  <Card title="Encryption" icon="lock">
+    Hash, encrypt, decrypt data
+  </Card>
+  <Card title="JWT" icon="key">
+    Generate and validate tokens
+  </Card>
+  <Card title="Storage" icon="cloud">
+    S3/GCS file operations
+  </Card>
+  <Card title="WebSocket" icon="tower-broadcast">
+    Real-time messaging
+  </Card>
+  <Card title="Response" icon="paper-plane">
+    Format output & broadcast
+  </Card>
+</CardGroup>
+
+[See all task types →](/tasks/overview)
+
+### Real-time by Default
+
+Every business logic execution can broadcast real-time updates:
+
+```typescript Frontend
+import { OpsNodeClient } from '@opsnode/sdk';
+
+const client = new OpsNodeClient({ apiKey: '...' });
+
+// Subscribe to user's channel
+client.subscribe('user_123', (event) => {
+  if (event.event === 'onboarding.complete') {
+    showNotification('Welcome! Your account is ready.');
+  }
+});
+
+// Trigger business logic
+await client.run('user-onboarding', { user_id: 123, ... });
+```
+
+## Use Cases
+
+<CardGroup cols={2}>
+  <Card title="User Onboarding" icon="user-plus">
+    Welcome emails, account setup, integrations, follow-ups
+  </Card>
+  <Card title="Order Processing" icon="cart-shopping">
+    Payment, inventory, shipping, notifications, analytics
+  </Card>
+  <Card title="Data Pipelines" icon="database">
+    ETL, reporting, data sync, aggregations
+  </Card>
+  <Card title="API Orchestration" icon="network-wired">
+    Multi-service workflows, error handling, retries
+  </Card>
+  <Card title="Scheduled Jobs" icon="calendar">
+    Daily reports, cleanup, reminders, recurring tasks
+  </Card>
+  <Card title="Event-driven Logic" icon="bolt">
+    Webhooks, triggers, reactive processing
+  </Card>
+</CardGroup>
+
+## Quick Start
+
+<Steps>
+  <Step title="Sign Up">
+    Create account at [app.opsnode.io](https://app.opsnode.io)
+  </Step>
+  <Step title="Create Project">
+    Get your API key
+  </Step>
+  <Step title="Install SDK">
+    ```bash
+    npm install @opsnode/sdk
+    # or
+    pip install opsnode-sdk
+    # or
+    composer require opsnode/sdk
+    ```
+  </Step>
+  <Step title="Trigger Business Logic">
+    ```typescript
+    import { OpsNodeClient } from '@opsnode/sdk';
+    
+    const client = new OpsNodeClient({ apiKey: '...' });
+    await client.run('my-business-logic', { ... });
+    ```
+  </Step>
+</Steps>
+
+[Full quickstart guide →](/quickstart)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build your first business logic in 5 minutes
+  </Card>
+  <Card title="Task Reference" icon="list-check" href="/tasks/overview">
+    Explore all available task types
+  </Card>
+  <Card title="SDK Documentation" icon="code" href="/sdk/overview">
+    Integrate with your tech stack
+  </Card>
+  <Card
+    title="Real-time Systems"
+    icon="tower-broadcast"
+    href="/concepts/realtime"
+  >
+    Build reactive backends
+  </Card>
+</CardGroup>

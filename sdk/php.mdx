@@ -1,0 +1,330 @@
+---
+title: "PHP SDK"
+description: "Official PHP SDK for OpsNode workflow automation"
+icon: "php"
+---
+
+## Installation
+
+Install the SDK via Composer:
+
+```bash
+composer require opsnode/opsnode-php-sdk
+```
+
+<Note>Requires PHP 8.0 or higher</Note>
+
+## Quick Start
+
+```php
+use Opsnode\OpsnodePhpSdk\Client;
+
+$client = new Client(
+    apiKey: 'your-api-key-here'
+);
+
+// Execute a workflow
+$result = $client->workflows()->run('user-onboarding', [
+    'email' => 'user@example.com',
+    'name' => 'John Doe'
+]);
+```
+
+## Core Features
+
+<Tabs>
+  <Tab title="Workflow Execution">
+    ### Synchronous Execution
+    ```php
+    $result = $client->workflows()->run('workflow-slug', [
+        'input' => 'data'
+    ]);
+    
+    if ($result['success']) {
+        $output = $result['data'];
+    }
+    ```
+    
+    ### Asynchronous Execution
+    ```php
+    $runId = $client->workflows()->runAsync('long-running-task', [
+        'large' => 'dataset'
+    ]);
+    
+    // Later, check status
+    $status = $client->workflows()->status($runId);
+    ```
+    
+    ### List Available Workflows
+    ```php
+    $workflows = $client->workflows()->list();
+    ```
+  </Tab>
+
+  <Tab title="Database Operations">
+    ### Fluent Query Builder
+    ```php
+    // SELECT with conditions
+    $users = $client->db()
+        ->table('users')
+        ->where('status', 'active')
+        ->where('age >', 18)
+        ->orderBy('created_at', 'DESC')
+        ->limit(50)
+        ->get();
+    
+    // INSERT
+    $lastId = $client->db()
+        ->table('users')
+        ->insert([
+            'name' => 'Jane Doe',
+            'email' => 'jane@example.com'
+        ]);
+    
+    // UPDATE
+    $affected = $client->db()
+        ->table('users')
+        ->where('id', 123)
+        ->update(['status' => 'verified']);
+    
+    // DELETE
+    $deleted = $client->db()
+        ->table('users')
+        ->where('inactive_since <', '2023-01-01')
+        ->delete();
+    ```
+  </Tab>
+
+  <Tab title="WebSocket Events">
+    ### Subscribe to Channels
+    ```php
+    $client->channels()->subscribe('project.updates', function($message) {
+        echo "Event: {$message['event']}\n";
+        echo "Data: " . json_encode($message['data']) . "\n";
+        
+        // Return false to stop listening
+        if ($message['event'] === 'workflow.completed') {
+            return false;
+        }
+    });
+    ```
+    
+    ### Publish Events
+    ```php
+    $client->channels()->publish('notifications', [
+        'event' => 'user.registered',
+        'data' => ['user_id' => 123]
+    ]);
+    ```
+  </Tab>
+
+  <Tab title="Data Transformation">
+    ### Transform Complex Data
+    ```php
+    $rawData = [
+        'user' => [
+            'profile' => [
+                'full_name' => 'John Doe',
+                'contact' => ['email' => 'john@example.com']
+            ]
+        ],
+        'metadata' => ['id' => 123]
+    ];
+    
+    $transformed = $client->transform($rawData, [
+        'name' => 'user.profile.full_name',
+        'email' => 'user.profile.contact.email',
+        'id' => 'metadata.id'
+    ]);
+    
+    // Result: 
+    // ['name' => 'John Doe', 'email' => 'john@example.com', 'id' => 123]
+    ```
+    
+    ### With Default Values
+    ```php
+    $result = $client->transform($data, [
+        'status' => 'user.status'
+    ], [
+        'status' => 'active' // Default if not found
+    ]);
+    ```
+  </Tab>
+</Tabs>
+
+## Advanced Usage
+
+### Combined HTTP + WebSocket Requests
+
+Execute a request and stream real-time updates simultaneously:
+
+```php
+$builder = $client->post('/api/workflows/process-video/execute')
+    ->withJson(['video_url' => 'https://example.com/video.mp4'])
+    ->streamOn('video-processing');
+
+// Execute HTTP request
+$response = $builder->execute();
+
+// Listen for WebSocket updates
+$builder->onMessage(function($event) {
+    if ($event['event'] === 'processing.progress') {
+        echo "Progress: {$event['data']['percent']}%\n";
+    }
+});
+```
+
+### Custom Request Builder
+
+```php
+// GET request
+$data = $client->get('/api/custom-endpoint')
+    ->withHeaders(['X-Custom' => 'value'])
+    ->execute();
+
+// POST with form data
+$result = $client->post('/api/upload')
+    ->withForm([
+        'file' => new \CURLFile('/path/to/file.pdf'),
+        'title' => 'Document'
+    ])
+    ->execute();
+```
+
+### Frontend Response Formatting
+
+```php
+// Success response
+return $client->toJson(
+    success: true,
+    data: ['users' => $users],
+    message: 'Users fetched successfully',
+    code: 200
+);
+
+// Error response
+return $client->toJson(
+    success: false,
+    data: null,
+    message: 'User not found',
+    code: 404
+);
+```
+
+## Error Handling
+
+```php
+use Opsnode\OpsnodePhpSdk\Exceptions\OpsNodeException;
+
+try {
+    $result = $client->workflows()->run('my-workflow', $input);
+} catch (OpsNodeException $e) {
+    // HTTP error or connection issue
+    echo "Error: " . $e->getMessage();
+    echo "Status Code: " . $e->getCode();
+}
+```
+
+## Configuration
+
+### Environment-based Setup
+
+```php
+$client = new Client(
+    apiKey: $_ENV['OPSNODE_API_KEY']
+);
+```
+
+### Custom HTTP Client Options
+
+```php
+use GuzzleHttp\Client as GuzzleClient;
+
+$httpClient = new GuzzleClient([
+    'timeout' => 60,
+    'verify' => false, // Disable SSL verification (dev only)
+]);
+
+$client = new Client(
+    apiKey: 'key',
+    httpClient: $httpClient
+);
+```
+
+## Complete Example
+
+```php
+<?php
+
+require 'vendor/autoload.php';
+
+use Opsnode\OpsnodePhpSdk\Client;
+
+$client = new Client(
+    baseUrl: 'http://localhost:9000',
+    apiKey: 'dev-api-key'
+);
+
+// 1. Check if user exists
+$existingUser = $client->db()
+    ->table('users')
+    ->where('email', 'john@example.com')
+    ->first();
+
+if (!$existingUser) {
+    // 2. Create new user via workflow
+    $result = $client->workflows()->run('user-registration', [
+        'email' => 'john@example.com',
+        'name' => 'John Doe'
+    ]);
+
+    if ($result['success']) {
+        $userId = $result['data']['user_id'];
+
+        // 3. Subscribe to user notifications
+        $client->channels()->subscribe("user.{$userId}", function($msg) {
+            echo "Notification: {$msg['event']}\n";
+        });
+    }
+} else {
+    echo "User already exists: {$existingUser['id']}\n";
+}
+```
+
+## API Reference
+
+<CardGroup cols={2}>
+  <Card title="Client Methods" icon="cube">
+    - `workflows()` - Workflow resource - `channels()` - WebSocket resource -
+    `db()` - Database resource - `get()` / `post()` - HTTP requests
+  </Card>
+  <Card title="Workflow Methods" icon="play">
+    - `run($slug, $data, $async)` - Execute - `list()` - List all workflows -
+    `status($runId)` - Check status
+  </Card>
+  <Card title="Database Methods" icon="database">
+    - `table($name)` - Select table - `where()` - Add condition - `get()` /
+    `first()` - Fetch results - `insert()` / `update()` / `delete()`
+  </Card>
+  <Card title="Channel Methods" icon="satellite-dish">
+    - `subscribe($channel, $callback)` - `publish($channel, $data)` -
+    `disconnect()`
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Task Reference" icon="book" href="/tasks/overview">
+    Learn about workflow tasks
+  </Card>
+  <Card title="Development Guide" icon="code" href="/development">
+    Build complex workflows
+  </Card>
+  <Card title="Laravel SDK" icon="laravel" href="/sdk/laravel">
+    Laravel-specific integration
+  </Card>
+  <Card title="API Docs" icon="file-code" href="/api-reference/introduction">
+    REST API reference
+  </Card>
+</CardGroup>

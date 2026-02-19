@@ -1,0 +1,46 @@
+---
+title: "TypeScript SDK"
+description: "Frontend SDK for real-time events, channel subscriptions, and HTTP requests"
+icon: "js"
+---
+
+## Overview
+
+The TypeScript SDK is designed for **frontend applications** to receive real-time events, subscribe to channels, and make HTTP requests to your backend. It provides WebSocket connectivity for live updates and HTTP methods for API interactions.
+
+## Installation
+
+<CodeGroup>
+
+```bash npm
+npm install opsnode
+```
+
+```bash yarn
+yarn add opsnode
+```
+
+```bash pnpm
+pnpm add opsnode
+```
+
+</CodeGroup>
+
+## Quick Start
+
+```typescript
+import { Opsnode } from "opsnode";
+
+const client = new Opsnode({
+  apiKey: process.env.OPSNODE_API_KEY!,
+  debug: true,
+});
+
+// Subscribe to events from workflows
+client.subscribe("user_123", (data) => {
+  console.log("Received event:", data);
+});
+
+
+
+## Will be back

@@ -1,0 +1,319 @@
+---
+title: "Task Examples"
+description: "Examples of OpsNode tasks and workflows"
+icon: "code-branch"
+---
+
+# Task Examples
+
+This guide provides examples of OpsNode tasks. OpsNode supports a comprehensive set of task types for building complex workflows.
+
+## Implementation Status
+
+**Currently Working Tasks:**
+- `wait` - Fully implemented with duration support
+- `log` - Logging functionality with different levels
+- `response` - Return workflow output and broadcast real-time updates  
+- `set_context` - Manage workflow variables and context
+- `http` - HTTP requests and API calls
+- `db_insert`, `db_select`, `db_update`, `db_delete` - Database operations
+- `email` - Send emails with templates and dynamic content
+- `transform` - Transform and map data between different formats
+- `condition` - Execute tasks based on conditional logic
+- `loop` - Iterate over collections with foreach and while loops
+- `parallel` - Execute multiple tasks concurrently
+- `cache` - Caching for performance optimization
+- `crypto` - Encryption, hashing, and JWT operations
+- `storage` - File operations with cloud storage
+- `websocket` - Real-time communication
+- `event_emit`, `event_wait` - Event handling
+- `sub_workflow` - Execute other workflows as sub-routines
+- `cron` - Scheduled task execution
+- `queue`, `job` - Queue and job management
+- `validate_input` - Input validation
+- `notification` - Send notifications
+
+**Important:** All examples use the correct YAML structure and variable syntax that works with the current engine implementation.
+
+## Working Tasks
+
+### Wait Task
+
+The wait task is fully implemented and supports duration-based delays.
+
+```yaml
+# Simple delay
+- name: "wait_30_seconds"
+  kind: "wait"
+  params:
+    seconds: 30
+
+# Wait with decimal seconds
+- name: "wait_half_second"
+  kind: "wait"
+  params:
+    seconds: 0.5
+```
+
+### Log Task
+
+Basic logging functionality with different levels.
+
+```yaml
+# Info logging
+- name: "log_user_action"
+  kind: "log"
+  params:
+    level: "info"
+    message: "User {{input.username}} performed action"
+
+# Error logging
+- name: "log_error"
+  kind: "log"
+  params:
+    level: "error"
+    message: "Processing failed for user {{input.username}}"
+```
+
+### Response Task
+
+Return workflow output and optionally broadcast real-time updates.
+
+```yaml
+# Simple response
+- name: "return_success"
+  kind: "response"
+  params:
+    data:
+      success: true
+      username: "{{input.username}}"
+      message: "Processing completed"
+
+# Response with broadcasting
+- name: "return_with_broadcast"
+  kind: "response"
+  params:
+    data:
+      username: "{{input.username}}"
+      status: "completed"
+    broadcast:
+      channel: "user.{{input.username}}"
+      event: "task.completed"
+      data:
+        username: "{{input.username}}"
+        timestamp: "{{now()}}"
+```
+
+### Set Context Task
+
+Manage workflow variables and context.
+
+```yaml
+# Set workflow variables
+- name: "initialize_context"
+  kind: "set_context"
+  params:
+    variables:
+      username: "{{input.username}}"
+      email: "{{input.email}}"
+      processing_start: "{{now()}}"
+```
+
+## Variable Syntax
+
+OpsNode uses double curly braces for variable interpolation:
+
+```yaml
+# Input variables
+message: "Hello {{input.username}}"
+
+# Context variables  
+message: "Processing {{username}}"
+
+# Task output references
+message: "User ID: {{tasks.create_user.output.id}}"
+```
+
+## Complete Working Example
+
+Here's a complete workflow using only implemented tasks:
+
+```yaml
+name: "user-greeting-flow"
+version: "1.0"
+description: "Simple user greeting with logging"
+type: "flow"
+
+triggers:
+  - type: webhook
+    path: /api/greet
+
+tasks:
+  # 1. Set up context
+  - name: "setup_context"
+    kind: "set_context"
+    params:
+      variables:
+        username: "{{input.username}}"
+        greeting_time: "{{now()}}"
+
+  # 2. Log the greeting
+  - name: "log_greeting"
+    kind: "log"
+    params:
+      level: "info"
+      message: "Greeting user: {{username}}"
+
+  # 3. Wait a moment (simulate processing)
+  - name: "processing_delay"
+    kind: "wait"
+    params:
+      seconds: 1
+
+  # 4. Return response with broadcast
+  - name: "return_greeting"
+    kind: "response"
+    params:
+      data:
+        success: true
+        message: "Hello {{username}}!"
+        processed_at: "{{greeting_time}}"
+      broadcast:
+        channel: "greetings"
+        event: "user.greeted"
+        data:
+          username: "{{username}}"
+          timestamp: "{{greeting_time}}"
+```
+## Additional Task Examples
+
+The following tasks are fully implemented and available for use in workflows.
+
+### Database Tasks
+
+```yaml
+# Database insert
+- name: "create_user"
+  kind: "db_insert"
+  config_ref: "mysql-config"
+  params:
+    table: "users"
+    data:
+      username: "{{input.username}}"
+      email: "{{input.email}}"
+
+# Database select
+- name: "get_user"
+  kind: "db_select"
+  config_ref: "mysql-config"
+  params:
+    table: "users"
+    columns: ["id", "username", "email"]
+    where:
+      username: "{{input.username}}"
+
+# Database update
+- name: "update_user"
+  kind: "db_update"
+  config_ref: "mysql-config"
+  params:
+    table: "users"
+    data:
+      last_login: "{{now()}}"
+    where:
+      id: "{{input.user_id}}"
+```
+
+### HTTP Tasks
+
+```yaml
+# HTTP request
+- name: "api_call"
+  kind: "http"
+  params:
+    url: "https://api.example.com/users"
+    method: "POST"
+    headers:
+      Content-Type: "application/json"
+    body:
+      username: "{{input.username}}"
+      email: "{{input.email}}"
+```
+
+### Email Tasks
+
+```yaml
+# Email sending
+- name: "send_welcome_email"
+  kind: "email"
+  config_ref: "smtp-config"
+  params:
+    to: "{{input.email}}"
+    subject: "Welcome {{input.username}}"
+    template: "welcome"
+    data:
+      username: "{{input.username}}"
+```
+
+### Control Flow Tasks
+
+```yaml
+# Conditional execution
+- name: "check_condition"
+  kind: "condition"
+  params:
+    if: "{{input.age}} >= 18"
+  on_success: "process_adult"
+  on_failure: "process_minor"
+
+# Loop execution
+- name: "process_items"
+  kind: "loop"
+  params:
+    type: "foreach"
+    items: "{{input.items}}"
+    task:
+      name: "process_item"
+      kind: "log"
+      params:
+        message: "Processing {{item.name}}"
+```
+
+## Configuration Examples
+
+Configuration files define connection settings for various services:
+
+### Database Configuration
+
+```yaml
+name: "mysql-config"
+type: "config"
+version: "1.0"
+
+definition:
+  service: "mysql"
+  host: "localhost"
+  port: 3306
+  database: "opsnode_db"
+  username: "{{secrets.DB_USER}}"
+  password: "{{secrets.DB_PASS}}"
+```
+
+### SMTP Configuration
+
+```yaml
+name: "smtp-config"
+type: "config"
+version: "1.0"
+
+definition:
+  service: "smtp"
+  host: "smtp.gmail.com"
+  port: 587
+  username: "{{secrets.SMTP_USER}}"
+  password: "{{secrets.SMTP_PASS}}"
+  encryption: "starttls"
+```
+
+---
+

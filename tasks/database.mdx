@@ -1,0 +1,526 @@
+# Database Tasks
+
+OpsNode provides **5 database task types** that handle all common database operations. These tasks support **MySQL (for now)** with built-in connection pooling, security validation, and error handling.
+
+<Note>
+All database tasks support variable substitution using `{{variable}}` syntax and can reference configuration workflows using `config_ref` for secure credential management.
+</Note>
+
+## Available Database Tasks
+
+| Task | Description | Security Level | Use Case |
+|------|-------------|----------------|----------|
+| `db_query` | Raw SQL queries (SELECT only) | Medium | Complex queries, reporting |
+| `db_select` | Builder-style SELECT | High | Safe data retrieval |
+| `db_insert` | Insert new records | High | Create operations |
+| `db_update` | Update existing records | High | Modify operations |
+| `db_delete` | Delete records | High | Remove operations |
+
+## Security Features
+
+### **Strict Mode Protection**
+```yaml
+# Database configuration with strict mode
+name: "production-db"
+kind: "config"
+definition:
+  type: "database"
+  host: "prod-db.company.com"
+  database: "app_production"
+  strict_mode: true  # Blocks raw SQL queries
+```
+
+When `strict_mode: true`, the `db_query` task is blocked for security, forcing use of builder-style tasks.
+
+### **SQL Injection Prevention**
+- All builder-style tasks use parameterized queries
+- Input validation and sanitization
+- Query analysis and validation
+
+## Task Reference
+
+### `db_query` - Raw SQL Queries
+
+Execute raw SQL queries with full control. **Restricted to SELECT statements** for reasons I don't even know.
+
+```yaml
+- name: "complex-report"
+  kind: "db_query"
+  config_ref: "analytics-db"
+  params:
+    query: |
+      SELECT 
+        u.name,
+        COUNT(o.id) as order_count,
+        SUM(o.total) as total_spent
+      FROM users u
+      LEFT JOIN orders o ON u.id = o.user_id
+      WHERE u.created_at >= ?
+      GROUP BY u.id
+      HAVING total_spent > ?
+      ORDER BY total_spent DESC
+      LIMIT 10
+    args:
+      - "{{input.start_date}}"
+      - "{{input.min_total || 1000}}"
+```
+
+**Parameters:**
+- `query` (string, required) - SQL query (SELECT/WITH only)
+- `args` (array, optional) - Query parameters for placeholders (`?`)
+- `config_ref` (string, required) - Database configuration reference
+
+**Output:**
+```json
+{
+  "rows": [
+    {"name": "John Doe", "order_count": 5, "total_spent": 2500.00},
+    {"name": "Jane Smith", "order_count": 3, "total_spent": 1800.00}
+  ],
+  "row_count": 2,
+  "execution_time": "45ms"
+}
+```
+
+**Security:**
+- Only SELECT and WITH statements allowed
+- Blocked in strict mode databases
+- Query validation and analysis
+
+### `db_select` - Safe SELECT Queries
+
+Builder-style SELECT queries with automatic parameterization and security.
+
+```yaml
+- name: "get-active-users"
+  kind: "db_select"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    columns: ["id", "name", "email", "created_at"]
+    where:
+      status: "active"
+      created_at: ">= {{input.start_date}}"
+    order_by: "created_at DESC"
+    limit: 50
+```
+
+**Parameters:**
+- `table` (string, required) - Table name
+- `columns` (array, optional) - Columns to select (default: all)
+- `where` (object, optional) - WHERE conditions
+- `joins` (array, optional) - JOIN clauses
+- `group_by` (array, optional) - GROUP BY columns
+- `having` (object, optional) - HAVING conditions
+- `order_by` (string, optional) - ORDER BY clause
+- `limit` (integer, optional) - LIMIT clause
+- `offset` (integer, optional) - OFFSET clause
+
+**Advanced Example with JOINs:**
+```yaml
+- name: "user-order-summary"
+  kind: "db_select"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    columns: 
+      - "users.id"
+      - "users.name"
+      - "COUNT(orders.id) as order_count"
+      - "SUM(orders.total) as total_spent"
+    joins:
+      - type: "LEFT"
+        table: "orders"
+        on: "users.id = orders.user_id"
+    where:
+      "users.status": "active"
+      "orders.created_at": ">= {{input.start_date}}"
+    group_by: ["users.id", "users.name"]
+    having:
+      "COUNT(orders.id)": "> 0"
+    order_by: "total_spent DESC"
+    limit: 100
+```
+
+**Output:**
+```json
+{
+  "rows": [
+    {
+      "id": 1,
+      "name": "John Doe",
+      "email": "john@example.com",
+      "created_at": "2024-01-15T10:30:00Z"
+    }
+  ],
+  "row_count": 1,
+  "execution_time": "12ms"
+}
+```
+
+### `db_insert` - Insert Records
+
+Insert new records with duplicate checking and validation.
+
+```yaml
+- name: "create-user"
+  kind: "db_insert"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+      name: "{{input.name}}"
+      email: "{{input.email}}"
+      status: "active"
+      created_at: "{{now()}}"
+```
+
+**Parameters:**
+- `table` (string, required) - Table name
+- `fields` (object/array, required) - Data to insert
+- `config_ref` (string, required) - Database configuration reference
+
+**Batch Insert:**
+```yaml
+- name: "bulk-insert-users"
+  kind: "db_insert"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+        name: "John Doe"
+        email: "john@example.com"
+        status: "active"
+        name: "Jane Smith"
+        email: "jane@example.com"
+        status: "active"
+```
+
+**Output:**
+```json
+{
+  "last_insert_id": 123,
+  "affected_rows": 1,
+  "execution_time": "8ms"
+}
+```
+
+**With Broadcasting:**
+```yaml
+- name: "create-user-with-notification"
+  kind: "db_insert"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+      name: "{{input.name}}"
+      email: "{{input.email}}"
+      status: "active"
+  broadcast:
+    channel: "admin.notifications"
+    event: "user.created"
+    data:
+      user_id: "{{output.last_insert_id}}"
+      name: "{{input.name}}"
+      email: "{{input.email}}"
+```
+
+### `db_update` - Update Records
+
+Update existing records with conditions and validation.
+
+```yaml
+- name: "update-user-status"
+  kind: "db_update"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+      status: "premium"
+      upgraded_at: "{{now()}}"
+    where:
+      id: "{{input.user_id}}"
+      status: "active"
+```
+
+**Parameters:**
+- `table` (string, required) - Table name
+- `fields` (object, required) - Data to update
+- `where` (object, required) - WHERE conditions
+- `config_ref` (string, required) - Database configuration reference
+
+**Conditional Update with Expressions:**
+```yaml
+- name: "increment-login-count"
+  kind: "db_update"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+      login_count: "login_count + 1"
+      last_login: "{{now()}}"
+    where:
+      id: "{{input.user_id}}"
+```
+
+**Output:**
+```json
+{
+  "affected_rows": 1,
+  "execution_time": "5ms"
+}
+```
+
+### `db_delete` - Delete Records
+
+Delete records with safety checks and conditions.
+
+```yaml
+- name: "delete-inactive-users"
+  kind: "db_delete"
+  config_ref: "main-db"
+  params:
+    table: "users"
+    where:
+      status: "inactive"
+      last_login: "< {{input.cutoff_date}}"
+```
+
+**Parameters:**
+- `table` (string, required) - Table name
+- `where` (object, required) - WHERE conditions (required for safety)
+- `config_ref` (string, required) - Database configuration reference
+
+**Soft Delete Pattern:**
+```yaml
+- name: "soft-delete-user"
+  kind: "db_update"  # Use update for soft delete
+  config_ref: "main-db"
+  params:
+    table: "users"
+    fields:
+      deleted_at: "{{now()}}"
+      status: "deleted"
+    where:
+      id: "{{input.user_id}}"
+      deleted_at: null
+```
+
+**Output:**
+```json
+{
+  "affected_rows": 5,
+  "execution_time": "12ms"
+}
+```
+
+## Database Configuration
+
+### **Connection Configuration**
+```yaml
+name: "production-db"
+kind: "config"
+definition:
+  type: "database"
+  driver: "mysql"  # mysql, postgres, sqlite
+  host: "db.company.com"
+  port: 3306
+  database: "app_production"
+  username: "${secret.db_username}"
+  password: "${secret.db_password}"
+  
+  # Connection Pool Settings
+  max_open_connections: 25
+  max_idle_connections: 5
+  connection_max_lifetime: "5m"
+  
+  # Security Settings
+  strict_mode: true
+  ssl_mode: "require"
+  
+  # Performance Settings
+  timeout: "30s"
+  read_timeout: "10s"
+  write_timeout: "10s"
+```
+
+### **Multiple Database Support**
+```yaml
+# Different databases for different purposes
+- name: "read-analytics"
+  kind: "db_select"
+  config_ref: "analytics-db"  # Read-only analytics database
+  
+- name: "write-main"
+  kind: "db_insert"
+  config_ref: "main-db"       # Main application database
+  
+- name: "cache-lookup"
+  kind: "db_select"
+  config_ref: "cache-db"      # High-performance cache database
+```
+
+## Variable Substitution
+
+All database tasks support variable substitution in queries and parameters:
+
+```yaml
+- name: "user-orders"
+  kind: "db_select"
+  config_ref: "main-db"
+  params:
+    table: "orders"
+    where:
+      user_id: "${workflow.input.user_id}"
+      status: "${workflow.input.status || 'active'}"
+      created_at: ">= ${date_sub(now(), workflow.input.days || '30 days')}"
+      total: ">= ${workflow.input.min_total || 0}"
+```
+
+## Error Handling
+
+### **Connection Errors**
+```yaml
+- name: "resilient-query"
+  kind: "db_select"
+  config_ref: "main-db"
+  params:
+    table: "users"
+  retry:
+    max_attempts: 3
+    delay: "2s"
+    backoff: "exponential"
+  fallback:
+    - name: "log-db-error"
+      kind: "log"
+      params:
+        level: "error"
+        message: "Database connection failed"
+```
+
+### **Query Validation**
+```yaml
+- name: "safe-query"
+  kind: "db_query"
+  config_ref: "main-db"
+  params:
+    query: "SELECT * FROM users WHERE id = ?"
+    args: ["${workflow.input.user_id}"]
+  validation:
+    required_params: ["user_id"]
+    param_types:
+      user_id: "integer"
+```
+
+## Performance Optimization
+
+### **Connection Pooling**
+```yaml
+# Database configuration with optimized pooling
+definition:
+  max_open_connections: 25    # Maximum concurrent connections
+  max_idle_connections: 5     # Keep connections alive
+  connection_max_lifetime: "5m"  # Rotate connections
+```
+
+### **Query Optimization**
+```yaml
+- name: "optimized-query"
+  kind: "db_select"
+  config_ref: "main-db"
+  params:
+    table: "orders"
+    columns: ["id", "total", "status"]  # Only select needed columns
+    where:
+      created_at: ">= ${date_sub(now(), '7 days')}"
+    limit: 1000  # Limit result size
+    index_hints: ["idx_created_at"]  # Suggest index usage
+```
+
+## Common Patterns
+
+### **ETL Pipeline**
+```yaml
+name: "user-data-etl"
+tasks:
+  - name: "extract-users"
+    kind: "db_select"
+    config_ref: "source-db"
+    params:
+      table: "users"
+      where:
+        updated_at: ">= ${workflow.input.last_sync}"
+  
+  - name: "transform-data"
+    kind: "transform"
+    params:
+      type: "map"
+      mapping:
+        user_id: "extract-users.output.id"
+        full_name: "${extract-users.output.first_name} ${extract-users.output.last_name}"
+        email: "extract-users.output.email"
+  
+  - name: "load-to-warehouse"
+    kind: "db_insert"
+    config_ref: "warehouse-db"
+    params:
+      table: "dim_users"
+      data: "${transform-data.output}"
+```
+
+### **Data Validation Pipeline**
+```yaml
+name: "validate-and-clean"
+tasks:
+  - name: "get-dirty-data"
+    kind: "db_select"
+    config_ref: "main-db"
+    params:
+      table: "user_imports"
+      where:
+        status: "pending"
+  
+  - name: "validate-emails"
+    kind: "validate_input"
+    params:
+      schema:
+        email: { type: "email", required: true }
+      input: "${get-dirty-data.output}"
+  
+  - name: "update-valid-records"
+    kind: "db_update"
+    config_ref: "main-db"
+    params:
+      table: "user_imports"
+      fields:
+        status: "valid"
+        validated_at: "${now()}"
+      where:
+        id: "${validate-emails.output.valid_ids}"
+```
+
+## Best Practices
+
+### **Security**
+-  Use builder-style tasks (`db_select`, `db_insert`, etc.) over raw queries
+-  Enable `strict_mode` in production databases
+-  Store credentials in secrets, not configuration
+-  Use SSL/TLS connections
+-  Implement proper WHERE clauses for updates/deletes
+
+### **Performance**
+-  Use appropriate connection pool settings
+-  Select only needed columns
+-  Use LIMIT clauses for large datasets
+-  Implement proper indexing strategies
+-  Use batch operations for bulk data
+
+### **Reliability**
+-  Implement retry logic for connection errors
+-  Use transactions for multi-step operations
+-  Add proper error handling and logging
+-  Monitor query performance and timeouts
+
+---
+
+*Database tasks are the foundation of most business workflows. They provide secure, performant, and reliable data operations with built-in best practices.*
