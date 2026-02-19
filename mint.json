@@ -140,15 +140,6 @@
         "api-reference/endpoint/delete",
         "api-reference/endpoint/webhook"
       ]
-    },
-    {
-      "group": "Specifications",
-      "pages": [
-        "specs/overview",
-        "specs/system-management-dashboard",
-        "specs/dashboard-real-data-integration",
-        "specs/pay-as-you-go-billing"
-      ]
     }
   ],
   "footerSocials": {
